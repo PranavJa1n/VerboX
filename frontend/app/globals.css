@@ -140,3 +140,26 @@ p[class*="rounded-[4px]"] { border-radius: 1rem; }
   .term .line { animation: none; }
   .stage { transition: none; }
 }
+
+/* Wireframe login wings animation */
+.animate-hinge-left {
+  transform-origin: right center;
+  animation: cpu-smooth-wing 1s ease-in-out infinite;
+}
+
+.animate-hinge-right {
+  transform-origin: left center;
+  animation: cpu-smooth-wing 1s ease-in-out infinite;
+}
+
+@keyframes cpu-smooth-wing {
+  0%,
+  100% {
+    transform: scaleX(1);
+    filter: drop-shadow(0 0 80px #ff7300) drop-shadow(0 0 200px #ff3c00);
+  }
+  50% {
+    transform: scaleX(0.15);
+    filter: drop-shadow(0 0 5px rgba(253, 114, 0, 0.373)) drop-shadow(0 0 15px rgba(255, 60, 0, 0));
+  }
+}
