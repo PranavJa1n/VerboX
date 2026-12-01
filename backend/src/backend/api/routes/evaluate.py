@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+import uuid
 from fastapi import APIRouter, HTTPException, Depends
 from backend.schemas.evaluate import EvaluationRequest, EvaluationResponse
 from backend.dedup.cache import Cache
@@ -5,10 +7,44 @@ from backend.policy.evaluator import evaluate
 from backend.policy.schema import PolicyRule
 from backend.api.dependencies import get_policy_rules
 from backend.auth.deps import get_user_by_api_key
+from backend.mongo_util.mongo_client import mongo_client
 
 router = APIRouter()
 
 dedup_cache = Cache()
+
+
+async def _log_guardrail_event(
+    username: str,
+    request: EvaluationRequest,
+    decision: str,
+    rule: str,
+    reason: str,
+    result: dict | None = None,
+    flags: list[dict] | None = None,
+):
+    try:
+        doc = {
+            "verdict_id": f"gd_{uuid.uuid4().hex[:8]}",
+            "verdict_type": "guardrail",
+            "trace_id": "tier1-guard" if decision == "blocked" else "tier1-cache",
+            "span_id": None,
+            "username": username,
+            "agent_id": request.agent_id,
+            "tool_name": request.tool_name,
+            "arguments": request.arguments,
+            "result": result,
+            "decision": decision,
+            "rule": rule,
+            "reason": reason,
+            "flags": flags or [],
+            "judge_model": "tier1-yaml" if decision == "blocked" else "tier1-redis",
+            "prompt_version": "v1",
+            "evaluated_at": datetime.now(timezone.utc),
+        }
+        await mongo_client.save_verdict(doc)
+    except Exception as exc:
+        print(f"Warning: failed to log guardrail event: {exc}")
 
 
 @router.post("/", response_model=EvaluationResponse)
@@ -27,34 +63,47 @@ async def evaluate_tool_call(
             arguments=request.arguments,
             rules_by_tool=rules_by_tool,
         )
- 
+
         if policy_decision.decision == "block":
+            reason = policy_decision.message or "Blocked by policy."
+            await _log_guardrail_event(
+                username=username,
+                request=request,
+                decision="blocked",
+                rule=policy_decision.matched_policy or "yaml_policy",
+                reason=reason,
+                flags=[{"type": "policy_violation", "severity": 1.0, "reason": reason}],
+            )
             return EvaluationResponse(
                 action="block",
-                reason=policy_decision.message or "Blocked by policy.",
+                reason=reason,
                 cached_result=None,
             )
- 
+
         # GATE 2: The Dedup / Cache Check
         cached_data = await dedup_cache.async_orchestrator(request, username=username)
-        print('checking cache')
-        print(cached_data)
         if cached_data is not False:
-            print('cache hit')
-            # cache hit Stop the agent from executing.
+            reason = "Redundant tool call intercepted by verboX shared cache."
+            await _log_guardrail_event(
+                username=username,
+                request=request,
+                decision="cached",
+                rule="redis_dedup_cache",
+                reason=reason,
+                result=cached_data if isinstance(cached_data, dict) else {"value": cached_data},
+            )
             return EvaluationResponse(
                 action="cache_hit",
-                reason="Redundant tool call intercepted by verboX shared cache.",
+                reason=reason,
                 cached_result=cached_data,
             )
-        
+
         # PASSED: The agent is clear to execute
-        print('cache miss')
         return EvaluationResponse(
             action="allow",
             reason="Passed Tier 1 policies and cache miss.",
             cached_result=None,
         )
- 
+
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"verboX Internal Error: {str(e)}")

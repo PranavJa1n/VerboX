@@ -1,3 +1,4 @@
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from backend.auth.deps import get_current_user
 from backend.mongo_util.mongo_client import mongo_client
@@ -30,7 +31,9 @@ async def get_stats(user: dict = Depends(get_current_user)):
 
         review = sum(
             1 for v in all_verdicts
-            if v.get("flags") and v.get("verdict_id") not in labeled_ids
+            if v.get("verdict_type", "step") != "guardrail"
+            and v.get("flags")
+            and v.get("verdict_id") not in labeled_ids
         )
 
         saved = redis.get_duplicate_counter(username=username)
@@ -50,46 +53,95 @@ async def get_stats(user: dict = Depends(get_current_user)):
 async def get_verdicts(
     limit: int = 50,
     severity_min: float = 0.0,
-    flag_type: str = None,
+    flag_type: Optional[str] = None,
     user: dict = Depends(get_current_user),
 ):
     try:
         username = user["username"]
-        query: dict = {"username": username, "verdict_type": "step", "flags": {"$ne": []}}
+        query: dict = {
+            "username": username,
+            "verdict_type": {"$in": ["step", "guardrail"]},
+        }
         if flag_type:
             query["flags.type"] = flag_type
 
         verdicts = await mongo_client.verdicts.find(query).sort("evaluated_at", -1).to_list(length=None)
 
         span_ids = [v["span_id"] for v in verdicts if v.get("span_id")]
-        spans_cursor = mongo_client.traces.find({"username": username, "span_id": {"$in": span_ids}})
-        spans = await spans_cursor.to_list(length=None)
-        span_map = {s["span_id"]: s for s in spans}
+        span_map = {}
+        if span_ids:
+            spans = await mongo_client.traces.find(
+                {"username": username, "span_id": {"$in": span_ids}}
+            ).to_list(length=None)
+            span_map = {s["span_id"]: s for s in spans}
 
         rows = []
         for v in verdicts:
+            v_type = v.get("verdict_type", "step")
             flags = v.get("flags", [])
-            if not flags:
-                continue
-
-            top_flag = max(flags, key=lambda f: f.get("severity", 0))
-            if top_flag.get("severity", 0) < severity_min:
-                continue
-
-            span = span_map.get(v.get("span_id"), {})
             evaluated_at = v.get("evaluated_at")
-            time_str = evaluated_at.strftime("%H:%M:%S UTC") if hasattr(evaluated_at, "strftime") else str(evaluated_at)[:19] + " UTC"
+            time_str = (
+                evaluated_at.strftime("%H:%M:%S UTC")
+                if hasattr(evaluated_at, "strftime")
+                else str(evaluated_at)[:19] + " UTC"
+            )
 
-            rows.append({
-                "id": v.get("verdict_id"),
-                "time": time_str,
-                "trace": v.get("trace_id", ""),
-                "agent": span.get("agent_id", "unknown"),
-                "tool": span.get("gen_ai.tool.name", span.get("tool_name", "unknown")),
-                "rule": top_flag.get("type", "unknown"),
-                "decision": FLAG_TO_DECISION.get(top_flag.get("type"), "blocked"),
-                "severity": top_flag.get("severity", 0.0),
-            })
+            if v_type == "guardrail":
+                severity = 1.0 if v.get("decision") == "blocked" else 0.0
+                if severity < severity_min:
+                    continue
+                rows.append({
+                    "id": v.get("verdict_id"),
+                    "time": time_str,
+                    "trace": v.get("trace_id", ""),
+                    "agent": v.get("agent_id", "unknown"),
+                    "tool": v.get("tool_name", "unknown"),
+                    "rule": v.get("rule", "guardrail"),
+                    "decision": v.get("decision", "blocked"),
+                    "severity": severity,
+                    "reason": v.get("reason", ""),
+                    "arguments": v.get("arguments", {}),
+                    "result": v.get("result"),
+                    "flags": flags,
+                    "judgeModel": v.get("judge_model", "tier1"),
+                    "promptVersion": v.get("prompt_version", "v1"),
+                    "verdictType": v_type,
+                })
+            else:
+                span = span_map.get(v.get("span_id"), {})
+                if flags:
+                    top_flag = max(flags, key=lambda f: f.get("severity", 0))
+                    severity = top_flag.get("severity", 0.0)
+                    rule = top_flag.get("type", "unknown")
+                    decision = FLAG_TO_DECISION.get(rule, "blocked")
+                    reason = top_flag.get("reason", "")
+                else:
+                    severity = 0.0
+                    rule = "clean"
+                    decision = "allowed"
+                    reason = "No policy or behavioral issues detected by LLM Judge."
+
+                if severity < severity_min:
+                    continue
+
+                rows.append({
+                    "id": v.get("verdict_id"),
+                    "time": time_str,
+                    "trace": v.get("trace_id", ""),
+                    "agent": span.get("agent_id", "unknown"),
+                    "tool": span.get("gen_ai.tool.name", span.get("tool_name", "unknown")),
+                    "rule": rule,
+                    "decision": decision,
+                    "severity": severity,
+                    "reason": reason,
+                    "arguments": span.get("gen_ai.tool.call.arguments", span.get("tool_arguments", {})),
+                    "result": span.get("gen_ai.tool.call.result", span.get("tool_result")),
+                    "reasoningSnippet": span.get("reasoning_snippet"),
+                    "flags": flags,
+                    "judgeModel": v.get("judge_model", "gpt-4o"),
+                    "promptVersion": v.get("prompt_version", "v1"),
+                    "verdictType": v_type,
+                })
 
             if len(rows) >= limit:
                 break
@@ -152,15 +204,126 @@ async def get_contradictions(limit: int = 50, user: dict = Depends(get_current_u
             {"username": username, "verdict_type": "contradiction"}
         ).sort("evaluated_at", -1).limit(limit).to_list(length=limit)
 
+        trace_ids = list({v.get("trace_id") for v in verdicts if v.get("trace_id")})
+        claims_by_trace: dict = {}
+        if trace_ids:
+            spans = await mongo_client.traces.find(
+                {"username": username, "trace_id": {"$in": trace_ids}}
+            ).sort("start_time", 1).to_list(length=None)
+            for s in spans:
+                tid = s.get("trace_id")
+                if not tid:
+                    continue
+                claims_by_trace.setdefault(tid, []).append({
+                    "agent_id": s.get("agent_id", "unknown"),
+                    "tool_name": s.get("gen_ai.tool.name", s.get("tool_name", "unknown")),
+                    "reasoning_snippet": s.get("reasoning_snippet"),
+                    "result": s.get("gen_ai.tool.call.result", s.get("tool_result")),
+                })
+
         items = []
         for v in verdicts:
-            for flag in v.get("flags", []):
+            evaluated_at = v.get("evaluated_at")
+            evaluated_str = (
+                evaluated_at.isoformat()
+                if hasattr(evaluated_at, "isoformat")
+                else str(evaluated_at or "")
+            )
+            tid = v.get("trace_id", "")
+            for idx, flag in enumerate(v.get("flags", [])):
                 items.append({
-                    "id": v.get("verdict_id", ""),
+                    "id": f"{v.get('verdict_id', '')}_{idx}" if idx > 0 else v.get("verdict_id", ""),
+                    "verdictId": v.get("verdict_id", ""),
+                    "traceId": tid,
                     "text": flag.get("reason", ""),
                     "sim": str(round(flag.get("severity", 0.0), 2)),
+                    "severity": flag.get("severity", 0.0),
+                    "judgeModel": v.get("judge_model", "gpt-4o"),
+                    "evaluatedAt": evaluated_str,
+                    "claims": claims_by_trace.get(tid, []),
                 })
 
         return {"count": len(items), "items": items}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/topology")
+async def get_topology(trace_id: Optional[str] = None, user: dict = Depends(get_current_user)):
+    try:
+        username = user["username"]
+        recent_spans = await mongo_client.traces.find(
+            {"username": username},
+            {"trace_id": 1, "start_time": 1},
+        ).sort("start_time", -1).limit(200).to_list(length=200)
+
+        seen = set()
+        traces: list[str] = []
+        for s in recent_spans:
+            tid = s.get("trace_id")
+            if tid and tid not in seen:
+                seen.add(tid)
+                traces.append(tid)
+            if len(traces) >= 20:
+                break
+
+        active_trace_id = trace_id if trace_id in seen else (traces[0] if traces else None)
+        if not active_trace_id:
+            return {"traces": [], "active_trace_id": None, "nodes": [], "edges": [], "steps": []}
+
+        spans = await mongo_client.traces.find(
+            {"username": username, "trace_id": active_trace_id}
+        ).sort("start_time", 1).to_list(length=None)
+
+        span_ids = [s.get("span_id") for s in spans if s.get("span_id")]
+        flagged_spans = set()
+        if span_ids:
+            verdicts = await mongo_client.verdicts.find(
+                {"username": username, "span_id": {"$in": span_ids}, "flags": {"$ne": []}}
+            ).to_list(length=None)
+            flagged_spans = {v["span_id"] for v in verdicts if v.get("span_id")}
+
+        nodes_map: dict = {}
+        edges: list[dict] = []
+        steps: list[dict] = []
+        prev_agent: Optional[str] = None
+
+        for s in spans:
+            agent = s.get("agent_id", "unknown")
+            tool = s.get("gen_ai.tool.name", s.get("tool_name", "unknown"))
+            sid = s.get("span_id", "")
+            is_flagged = sid in flagged_spans
+
+            if agent not in nodes_map:
+                nodes_map[agent] = {"agent": agent, "calls": 0, "flagged": 0, "tools": []}
+            nodes_map[agent]["calls"] += 1
+            if is_flagged:
+                nodes_map[agent]["flagged"] += 1
+            if tool not in nodes_map[agent]["tools"]:
+                nodes_map[agent]["tools"].append(tool)
+
+            if prev_agent and prev_agent != agent:
+                edges.append({"from": prev_agent, "to": agent, "tool": tool})
+            prev_agent = agent
+
+            start_t = s.get("start_time")
+            steps.append({
+                "span_id": sid,
+                "agent": agent,
+                "tool": tool,
+                "arguments": s.get("gen_ai.tool.call.arguments", s.get("tool_arguments", {})),
+                "result": s.get("gen_ai.tool.call.result", s.get("tool_result")),
+                "reasoning_snippet": s.get("reasoning_snippet"),
+                "flagged": is_flagged,
+                "time": start_t.strftime("%H:%M:%S UTC") if hasattr(start_t, "strftime") else str(start_t or "")[:19],
+            })
+
+        return {
+            "traces": traces,
+            "active_trace_id": active_trace_id,
+            "nodes": list(nodes_map.values()),
+            "edges": edges,
+            "steps": steps,
+        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
