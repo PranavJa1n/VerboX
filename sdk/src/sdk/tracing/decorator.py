@@ -4,25 +4,24 @@ from datetime import datetime, timezone
 from sdk.client.http_client import send_trace
 from sdk.core.context import get_trace_id
 
-def trace(agent_id: str):
+
+def trace(agent_id: str, api_key: str):
     """
     Decorator for a tool function. Runs the real function,
     then sends a span describing what happened to verboX's /traces endpoint.
-    Never affects the wrapped function's return value or
-    exceptions tracing failures are swallowed inside http_client.send_trace().
+    Never affects the wrapped function's return value or exceptions.
 
     Usage:
-        @trace(agent_id="tool_name")
-        def function():
+        @trace(agent_id="remediation_engineer", api_key="vbx_live_...")
+        def my_tool(...):
             ...
     """
-
     def decorator(func):
         @functools.wraps(func)
         def wrapper(*args, **kwargs):
             span_id = str(uuid.uuid4())
             start_time = datetime.now(timezone.utc)
-            
+
             result = func(*args, **kwargs)
 
             end_time = datetime.now(timezone.utc)
@@ -39,10 +38,10 @@ def trace(agent_id: str):
                 "end_time": end_time.isoformat(),
             }
 
-            send_trace(span)
-            
+            send_trace(span, api_key=api_key)
+
             return result
-        
+
         return wrapper
-    
+
     return decorator

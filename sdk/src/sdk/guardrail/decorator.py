@@ -1,19 +1,22 @@
 import functools
 from sdk.client.http_client import check_evaluation
 
+
 class PolicyBlockedError(Exception):
     """Raised when verboX's Tier 1 policy check blocks a tool call."""
     pass
 
-def guard(agent_id: str):
+
+def guard(agent_id: str, api_key: str):
     """
     Decorator for a tool function. Before the real tool runs, calls verboX's /evaluate endpoint:
       - "block"     -> raises PolicyBlockedError, real tool never runs.
       - "cache_hit" -> returns the cached result directly, real tool never runs.
       - "allow"     -> runs the real tool normally.
+
     Usage:
-        @guard(agent_id="tool_name")
-        def function():
+        @guard(agent_id="remediation_engineer", api_key="vbx_live_...")
+        def my_tool(...):
             ...
     """
     def decorator(func):
@@ -22,7 +25,12 @@ def guard(agent_id: str):
             tool_name = func.__name__
             arguments = kwargs if kwargs else {"args": args}
 
-            decision = check_evaluation(agent_id=agent_id, tool_name=tool_name, arguments=arguments)
+            decision = check_evaluation(
+                agent_id=agent_id,
+                tool_name=tool_name,
+                arguments=arguments,
+                api_key=api_key,
+            )
             action = decision.get("action")
 
             if action == "block":
@@ -32,7 +40,7 @@ def guard(agent_id: str):
                 return decision.get("cached_result")
 
             return func(*args, **kwargs)
-        
+
         return wrapper
-    
+
     return decorator
