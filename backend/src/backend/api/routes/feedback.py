@@ -47,6 +47,20 @@ async def get_review_feed(
             limit=limit,
             username=user["username"],
         )
+        verdict_ids = [v["verdict_id"] for v in items if v.get("verdict_id")]
+        if verdict_ids:
+            cursor = mongo_client.db["human_labels"].find(
+                {"username": user["username"], "verdict_id": {"$in": verdict_ids}}
+            )
+            labels = await cursor.to_list(length=None)
+            label_map = {}
+            for lbl in labels:
+                lbl.pop("_id", None)
+                label_map[lbl["verdict_id"]] = lbl
+            for v in items:
+                vid = v.get("verdict_id")
+                if vid in label_map:
+                    v["human_label"] = label_map[vid]
         return {"count": len(items), "items": items}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to fetch review feed: {str(e)}")

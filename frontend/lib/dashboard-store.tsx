@@ -50,6 +50,10 @@ interface RawReviewVerdict {
   trace_id?: string;
   prompt_version?: string;
   flags?: RawReviewFlag[];
+  human_label?: {
+    reviewer_verdict?: string;
+    correction_note?: string;
+  } | null;
 }
 
 interface DashboardApiResponse {
@@ -119,8 +123,8 @@ function mapReviewItems(rawItems: RawReviewVerdict[], existing: HitlCard[]): Hit
         promptVersion: v.prompt_version || 'v1',
         reasoning: topFlag.reason || 'No flags raised — step evaluated as clean.',
         confidence,
-        label: saved?.label,
-        correctionNote: saved?.correctionNote,
+        label: v.human_label?.reviewer_verdict || saved?.label,
+        correctionNote: v.human_label?.correction_note || saved?.correctionNote,
       };
     });
 }
