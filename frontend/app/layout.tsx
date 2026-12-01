@@ -1,8 +1,13 @@
 import type { Metadata } from 'next';
-import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
+import { JetBrains_Mono, Roboto } from 'next/font/google';
 import './globals.css';
 
-const sans = Plus_Jakarta_Sans({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
+const sans = Roboto({
+  subsets: ['latin'],
+  weight: ['400', '500', '700'],
+  variable: '--font-sans',
+  display: 'swap',
+});
 const code = JetBrains_Mono({ subsets: ['latin'], variable: '--font-code', display: 'swap' });
 
 export const metadata: Metadata = {
@@ -26,7 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-screen flex flex-col font-sans antialiased selection:bg-terracotta selection:text-white">
+      <body className="min-h-screen flex flex-col font-sans text-base antialiased selection:bg-terracotta selection:text-white">
         {children}
       </body>
     </html>

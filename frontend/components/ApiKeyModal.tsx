@@ -108,13 +108,13 @@ export default function ApiKeyModal({ open, onClose }: { open: boolean; onClose:
         <div className="space-y-2">
           <p className="text-xs font-semibold text-charcoal">SDK Usage</p>
           <pre className="term rounded-2xl p-4 text-[11px] overflow-x-auto leading-relaxed">
-{`from sdk.guardrail.decorator import guard
+            {`from sdk.guardrail.decorator import guard
 from sdk.tracing.decorator import trace
 
 @guard(agent_id="remediation_engineer", api_key="${snippetKey}")
 @trace(agent_id="remediation_engineer", api_key="${snippetKey}")
 def scale_asg_tool(new_capacity: int) -> dict:
-    return {"status": "scaled", "new_capacity": new_capacity}`}
+    pass`}
           </pre>
         </div>
       </div>

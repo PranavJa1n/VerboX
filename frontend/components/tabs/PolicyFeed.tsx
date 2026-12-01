@@ -3,12 +3,14 @@
 import { useMemo, useState } from 'react';
 import { BADGES } from '@/lib/badges';
 import { useDashboard } from '@/lib/dashboard-store';
+import type { FeedRow } from '@/lib/types';
 
 export default function PolicyFeed({ onOpenDemo }: { onOpenDemo: () => void }) {
   const { state } = useDashboard();
   const [severityFilter, setSeverityFilter] = useState<'all' | '0.8' | '0.5'>('all');
   const [decisionFilter, setDecisionFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState<FeedRow | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -17,7 +19,7 @@ export default function PolicyFeed({ onOpenDemo }: { onOpenDemo: () => void }) {
       if (severityFilter === '0.5' && r.severity <= 0.5) return false;
       if (decisionFilter !== 'all' && r.decision !== decisionFilter) return false;
       if (q) {
-        const hay = `${r.trace} ${r.tool} ${r.agent} ${r.rule}`.toLowerCase();
+        const hay = `${r.trace} ${r.tool} ${r.agent} ${r.rule} ${r.reason || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -83,7 +85,7 @@ export default function PolicyFeed({ onOpenDemo }: { onOpenDemo: () => void }) {
                 <td colSpan={7} className="p-8 text-center text-charcoal-subtle">
                   {state.feed.length === 0
                     ? state.online
-                      ? 'No flagged verdicts found in MongoDB.'
+                      ? 'No decisions recorded in MongoDB yet.'
                       : 'Backend offline. Start FastAPI to load verdicts.'
                     : 'No verdicts match the current filters.'}
                 </td>
@@ -92,7 +94,12 @@ export default function PolicyFeed({ onOpenDemo }: { onOpenDemo: () => void }) {
               filtered.map((r) => {
                 const b = BADGES[r.decision] ?? BADGES.blocked;
                 return (
-                  <tr key={r.id} className={'hover:bg-cream-warm/40 transition-colors ' + (r.isNew ? 'flash' : '')}>
+                  <tr
+                    key={r.id}
+                    onClick={() => setSelected(r)}
+                    title="Click to inspect full details"
+                    className={'cursor-pointer hover:bg-cream-warm/70 transition-colors ' + (r.isNew ? 'flash' : '')}
+                  >
                     <td className="p-3.5 text-charcoal-muted whitespace-nowrap">{r.time}</td>
                     <td className="p-3.5 text-terracotta font-medium whitespace-nowrap">{r.trace}</td>
                     <td className="p-3.5 font-medium whitespace-nowrap">{r.agent}</td>
@@ -109,6 +116,100 @@ export default function PolicyFeed({ onOpenDemo }: { onOpenDemo: () => void }) {
           </tbody>
         </table>
       </div>
+
+      {/* Click-to-inspect Detail Modal */}
+      {selected && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm p-4 flex items-center justify-center"
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setSelected(null);
+          }}
+        >
+          <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto bg-cream-surface border border-cream-border rounded-3xl p-6 space-y-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-cream-border pb-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className={
+                      'px-2.5 py-0.5 rounded-full border text-[11px] font-mono font-semibold ' +
+                      (BADGES[selected.decision] ?? BADGES.blocked).cls
+                    }
+                  >
+                    {(BADGES[selected.decision] ?? BADGES.blocked).label}
+                  </span>
+                  <span className="font-mono text-xs text-charcoal-muted">ID: {selected.id}</span>
+                </div>
+                <h3 className="text-lg font-semibold text-charcoal">
+                  {selected.agent} → <span className="font-mono text-terracotta">{selected.tool}</span>
+                </h3>
+                <p className="text-xs font-mono text-charcoal-subtle">
+                  Trace: {selected.trace} · {selected.time} · Judge: {selected.judgeModel || 'tier1'} ({selected.promptVersion || 'v1'})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelected(null)}
+                className="w-8 h-8 rounded-full bg-cream-warm hover:bg-cream-border text-charcoal flex items-center justify-center shrink-0"
+                aria-label="Close detail modal"
+              >
+                ✕
+              </button>
+            </div>
+
+            {selected.reason && (
+              <div className="bg-cream-warm rounded-2xl p-4 space-y-1">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-charcoal-muted">Decision Reason</p>
+                <p className="text-sm text-charcoal">{selected.reason}</p>
+              </div>
+            )}
+
+            {selected.reasoningSnippet && (
+              <div className="bg-cream-warm rounded-2xl p-4 space-y-1">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-charcoal-muted">Agent Reasoning Snippet</p>
+                <p className="text-sm text-charcoal">{selected.reasoningSnippet}</p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-charcoal-muted">Tool Arguments</p>
+                <pre className="term rounded-2xl p-3.5 text-xs overflow-x-auto max-h-48">
+                  {JSON.stringify(selected.arguments ?? {}, null, 2)}
+                </pre>
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-charcoal-muted">Tool / Cached Result</p>
+                <pre className="term rounded-2xl p-3.5 text-xs overflow-x-auto max-h-48">
+                  {selected.result ? JSON.stringify(selected.result, null, 2) : 'No tool result (blocked before execution)'}
+                </pre>
+              </div>
+            </div>
+
+            {selected.flags && selected.flags.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-charcoal-muted">
+                  All Raised Flags ({selected.flags.length})
+                </p>
+                <div className="space-y-2">
+                  {selected.flags.map((f, idx) => (
+                    <div key={idx} className="bg-cream-warm rounded-2xl p-3.5 flex items-start justify-between gap-3 text-xs">
+                      <div className="space-y-1">
+                        <span className="font-mono font-semibold text-terracotta">{f.type}</span>
+                        <p className="text-charcoal">{f.reason}</p>
+                      </div>
+                      <span className="font-mono font-semibold text-charcoal-muted shrink-0">
+                        sev {f.severity.toFixed(2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -8,6 +8,12 @@ export interface UserProfile {
 
 export type Decision = 'blocked' | 'failsafe' | 'halted' | 'paused' | 'cached' | 'allowed';
 
+export interface VerdictFlag {
+  type: string;
+  severity: number;
+  reason: string;
+}
+
 export interface FeedRow {
   id: string;
   time: string;
@@ -17,14 +23,67 @@ export interface FeedRow {
   rule: string;
   decision: Decision;
   severity: number;
+  reason?: string;
+  arguments?: Record<string, unknown>;
+  result?: Record<string, unknown> | null;
+  reasoningSnippet?: string | null;
+  flags?: VerdictFlag[];
+  judgeModel?: string;
+  promptVersion?: string;
+  verdictType?: string;
   isNew?: boolean;
+}
+
+export interface ContradictionClaim {
+  agent_id: string;
+  tool_name: string;
+  reasoning_snippet?: string | null;
+  result?: Record<string, unknown> | null;
 }
 
 export interface Contradiction {
   id: string;
+  verdictId?: string;
+  traceId?: string;
   text: string;
   sim: string;
+  severity?: number;
+  judgeModel?: string;
+  evaluatedAt?: string;
+  claims?: ContradictionClaim[];
   isNew?: boolean;
+}
+
+export interface TopologyNode {
+  agent: string;
+  calls: number;
+  flagged: number;
+  tools: string[];
+}
+
+export interface TopologyEdge {
+  from: string;
+  to: string;
+  tool: string;
+}
+
+export interface TopologyStep {
+  span_id: string;
+  agent: string;
+  tool: string;
+  arguments: Record<string, unknown>;
+  result?: Record<string, unknown> | null;
+  reasoning_snippet?: string | null;
+  flagged: boolean;
+  time: string;
+}
+
+export interface TopologyData {
+  traces: string[];
+  active_trace_id: string | null;
+  nodes: TopologyNode[];
+  edges: TopologyEdge[];
+  steps: TopologyStep[];
 }
 
 export interface HitlCard {

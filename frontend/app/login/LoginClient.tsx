@@ -78,7 +78,7 @@ export default function LoginClient({ docsUrl, aboutUrl }: LoginClientProps) {
               </a>
             </li>
             <li>
-              <a href={aboutUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
+              <a href={aboutUrl} className="hover:underline">
                 About Us
               </a>
             </li>
@@ -128,7 +128,7 @@ export default function LoginClient({ docsUrl, aboutUrl }: LoginClientProps) {
               </a>
             </li>
             <li>
-              <a href={aboutUrl} target="_blank" rel="noopener noreferrer" className="block hover:underline">
+              <a href={aboutUrl} className="block hover:underline">
                 About Us
               </a>
             </li>
@@ -270,29 +270,148 @@ export default function LoginClient({ docsUrl, aboutUrl }: LoginClientProps) {
         </div>
 
         {/* BOOSTED BY */}
-        <div className="min-h-[20vh] p-4 md:p-8">
+        <div className="p-4 md:p-8">
           <h1 className="border-t border-white/80 flex justify-center items-center p-4 text-xl md:text-2xl rounded-br-2xl rounded-tl-2xl overflow-hidden">
             Boosted By :
           </h1>
-          <div className="flex overflow-x-auto snap-x pb-2">
-            <div className="snap-start border border-white/80 h-36 w-36 md:h-40 md:w-40 flex flex-col m-3 md:m-5 rounded-br-2xl rounded-tl-2xl overflow-hidden flex-none">
+          <div className="flex justify-center pb-2">
+            <div className="border border-white/80 h-36 w-36 md:h-40 md:w-40 flex flex-col m-3 md:m-5 rounded-br-2xl rounded-tl-2xl overflow-hidden flex-none">
               <img src="/sarvam_logo_2.avif" alt="Sarvam" />
-              <h1 className="border border-white/80 flex-1 items-center justify-center flex">SARVAM</h1>
+              <h1 className="border-t border-white/80 flex-1 items-center justify-center flex">SARVAM</h1>
             </div>
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="snap-start border border-white/80 h-36 w-36 md:h-40 md:w-40 flex flex-col m-3 md:m-5 rounded-br-2xl rounded-tl-2xl overflow-hidden flex-none"
-              >
-                <h1 className="border border-white/80 flex-1 items-center justify-center flex text-center">
-                  Coming Soon...
-                </h1>
-              </div>
-            ))}
           </div>
         </div>
+
+        {/* CAPABILITIES (scrollable landing section) */}
+        <section className="w-[92%] md:w-[90%] mx-auto py-8 md:py-14 space-y-8">
+          <div className="text-center space-y-2">
+            <p className="text-xs font-mono uppercase tracking-widest text-orange-100/80">Behavioral Governance</p>
+            <h2 className="text-2xl md:text-4xl font-semibold text-white">
+              Guardrails &amp; Observability for AI Agent Swarms
+            </h2>
+            <p className="text-sm text-slate-400 max-w-2xl mx-auto">
+              Intercept reckless tool calls before execution, deduplicate redundant swarm work, and audit every decision with an AI judge.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="border border-white/40 hover:border-orange-100/80 rounded-br-2xl rounded-tl-2xl p-6 space-y-3 bg-zinc-950/70 transition-colors">
+              <span className="inline-block text-xs font-mono text-orange-100 border border-orange-100/40 px-2.5 py-0.5 rounded-br-lg rounded-tl-lg">
+                TIER 1 GATEKEEPER
+              </span>
+              <h3 className="text-xl font-semibold text-white">Deterministic YAML Rules</h3>
+              <p className="text-base text-slate-400 leading-relaxed">
+                Evaluate tool arguments synchronously in milliseconds and block unsafe or unauthorized actions before they run.
+              </p>
+            </div>
+
+            <div className="border border-white/40 hover:border-orange-100/80 rounded-br-2xl rounded-tl-2xl p-6 space-y-3 bg-zinc-950/70 transition-colors">
+              <span className="inline-block text-xs font-mono text-orange-100 border border-orange-100/40 px-2.5 py-0.5 rounded-br-lg rounded-tl-lg">
+                SHARED CACHE
+              </span>
+              <h3 className="text-xl font-semibold text-white">Per-User Redis Dedup</h3>
+              <p className="text-base text-slate-400 leading-relaxed">
+                Stop multiple agents from running identical tool calls. Serve cached results instantly with strict per-user isolation.
+              </p>
+            </div>
+
+            <div className="border border-white/40 hover:border-orange-100/80 rounded-br-2xl rounded-tl-2xl p-6 space-y-3 bg-zinc-950/70 transition-colors">
+              <span className="inline-block text-xs font-mono text-orange-100 border border-orange-100/40 px-2.5 py-0.5 rounded-br-lg rounded-tl-lg">
+                TIER 2 AUDITOR
+              </span>
+              <h3 className="text-xl font-semibold text-white">LLM Judge &amp; HITL Loop</h3>
+              <p className="text-base text-slate-400 leading-relaxed">
+                Audit traces asynchronously with GPT-4o, catch multi-agent contradictions, and review verdicts in the dashboard.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* SDK QUICKSTART */}
+        <section className="w-[92%] md:w-[90%] mx-auto pb-14 space-y-6">
+          <div className="border border-white/40 rounded-br-3xl rounded-tl-3xl p-6 md:p-8 bg-zinc-950/70 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            <div className="lg:col-span-5 space-y-4">
+              <p className="text-xs font-mono uppercase tracking-widest text-orange-100/80">3-Step Integration</p>
+              <h3 className="text-xl md:text-2xl font-semibold text-white">Drop into any Python agent</h3>
+              <ul className="space-y-2.5 text-sm text-slate-300">
+                <li className="flex items-center gap-3">
+                  <span className="font-mono text-xs text-orange-100 border border-orange-100/40 px-2 py-0.5 rounded-br-md rounded-tl-md">01</span>
+                  Sign up &amp; generate your <code className="font-mono text-orange-100">vbx_live_</code> API key
+                </li>
+                <li className="flex items-center gap-3">
+                  <span className="font-mono text-xs text-orange-100 border border-orange-100/40 px-2 py-0.5 rounded-br-md rounded-tl-md">02</span>
+                  Wrap tools with <code className="font-mono text-orange-100">@guard</code> and <code className="font-mono text-orange-100">@trace</code>
+                </li>
+                <li className="flex items-center gap-3">
+                  <span className="font-mono text-xs text-orange-100 border border-orange-100/40 px-2 py-0.5 rounded-br-md rounded-tl-md">03</span>
+                  Monitor blocks, dedup savings &amp; contradictions live
+                </li>
+              </ul>
+            </div>
+            <div className="lg:col-span-7 border border-white/25 rounded-br-2xl rounded-tl-2xl bg-black p-4 md:p-5 font-mono text-xs text-slate-200 overflow-x-auto">
+              <div className="flex items-center justify-between text-[11px] text-slate-500 pb-2 mb-3 border-b border-white/10">
+                <span>agent_tools.py</span>
+                <span className="text-orange-100">verbox-sdk</span>
+              </div>
+              <pre className="leading-relaxed">
+                {`from sdk.guardrail.decorator import guard
+from sdk.tracing.decorator import trace
+
+@guard(agent_id="remediation_engineer", api_key="vbx_live_...")
+@trace(agent_id="remediation_engineer", api_key="vbx_live_...")
+def scale_asg_tool(new_capacity: int) -> dict:
+    pass`}
+              </pre>
+            </div>
+          </div>
+        </section>
       </main>
-      <footer />
+
+      {/* FOOTER */}
+      <footer className="w-full border-t border-white/15 bg-zinc-950 text-slate-300">
+        <div className="max-w-6xl mx-auto px-6 py-14 space-y-10">
+          <div className="flex flex-col md:flex-row justify-between gap-10">
+            <div className="space-y-3 max-w-md">
+              <div className="flex items-center gap-3 text-white">
+                <img src="/logo.png" alt="logo" className="h-8 w-auto" />
+                <span className="font-semibold text-xl">VerboX</span>
+              </div>
+              <p className="text-base text-slate-400 leading-relaxed">
+                The behavioral governance &amp; policy-as-code engine for AI agents. Evaluate, deduplicate, and audit tool calls in real time.
+              </p>
+            </div>
+
+            <div className="space-y-3 md:text-right">
+              <h4 className="text-base font-semibold text-white">Resources</h4>
+              <ul className="space-y-2.5 text-base">
+                <li>
+                  <a href={docsUrl} target="_blank" rel="noopener noreferrer" className="hover:text-orange-100 transition">
+                    SDK &amp; API Documentation
+                  </a>
+                </li>
+                <li>
+                  <a href={aboutUrl} className="hover:text-orange-100 transition">
+                    About Us
+                  </a>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => switchMode(true)}
+                    className="hover:text-orange-100 transition"
+                  >
+                    Control Plane Login
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="border-t border-white/10 pt-6 text-center text-sm sm:text-base text-slate-400">
+            © 2026 VerboX. Built by Akshat Gupta, Madhav Garg &amp; Pranav Jain.
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -21,6 +21,7 @@ import type {
   HitlCard,
   StatKey,
   Stats,
+  TopologyData,
   UserProfile,
 } from './types';
 
@@ -33,6 +34,8 @@ interface State {
   feed: FeedRow[];
   fleets: FleetRow[];
   contradictions: Contradiction[];
+  topology: TopologyData | null;
+  selectedTraceId: string | null;
   hitl: HitlCard[];
   agreementMetrics: AgreementMetrics | null;
   reviewerDefault: string;
@@ -66,12 +69,14 @@ interface DashboardApiResponse {
   verdicts?: FeedRow[];
   trustScores?: FleetRow[];
   contradictions?: Contradiction[];
+  topology?: TopologyData | null;
   reviewFeed?: RawReviewVerdict[];
   agreementMetrics?: AgreementMetrics | null;
 }
 
 type Action =
   | { type: 'sync'; payload: DashboardApiResponse }
+  | { type: 'selectTrace'; traceId: string | null }
   | { type: 'setApiKey'; apiKey: string; prefix: string }
   | { type: 'bump'; key: StatKey; n: number }
   | { type: 'feed'; row: FeedRow }
@@ -92,6 +97,8 @@ const initialState: State = {
   feed: [],
   fleets: [],
   contradictions: [],
+  topology: null,
+  selectedTraceId: null,
   hitl: [],
   agreementMetrics: null,
   reviewerDefault: 'reviewer',
@@ -143,11 +150,14 @@ function reducer(state: State, action: Action): State {
         feed: p.verdicts ?? [],
         fleets: p.trustScores ?? [],
         contradictions: p.contradictions ?? [],
+        topology: p.topology !== undefined ? p.topology : state.topology,
         hitl: mapReviewItems(p.reviewFeed ?? [], state.hitl),
         agreementMetrics: p.agreementMetrics ?? null,
         lastUpdated: new Date().toISOString().slice(11, 19) + ' UTC',
       };
     }
+    case 'selectTrace':
+      return { ...state, selectedTraceId: action.traceId };
     case 'setApiKey':
       return {
         ...state,
@@ -189,7 +199,8 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 interface DashboardContextValue extends DashboardActions {
   state: State;
   loading: boolean;
-  refresh(): Promise<void>;
+  refresh(traceIdOverride?: string | null): Promise<void>;
+  selectTrace(traceId: string): Promise<void>;
   generateApiKey(): Promise<{ ok: boolean; api_key?: string; error?: string }>;
   logout(): Promise<void>;
   label(id: string, label: string): void;
@@ -210,11 +221,15 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [pollMs, setPollMs] = useState(5000);
   const inFlight = useRef(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (traceIdOverride?: string | null) => {
     if (inFlight.current) return;
     inFlight.current = true;
     try {
-      const res = await fetch('/api/verbox/dashboard', { cache: 'no-store' });
+      const targetTrace = traceIdOverride !== undefined ? traceIdOverride : state.selectedTraceId;
+      const url = targetTrace
+        ? `/api/verbox/dashboard?trace_id=${encodeURIComponent(targetTrace)}`
+        : '/api/verbox/dashboard';
+      const res = await fetch(url, { cache: 'no-store' });
       const data: DashboardApiResponse = await res.json();
       if (res.status === 401 || data.authenticated === false) {
         dispatch({ type: 'sync', payload: { authenticated: false, online: true, user: null } });
@@ -242,7 +257,15 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       inFlight.current = false;
       setLoading(false);
     }
-  }, [router]);
+  }, [router, state.selectedTraceId]);
+
+  const selectTrace = useCallback(
+    async (traceId: string) => {
+      dispatch({ type: 'selectTrace', traceId });
+      await refresh(traceId);
+    },
+    [refresh],
+  );
 
   useEffect(() => {
     refresh();
@@ -323,8 +346,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ state, loading, refresh, generateApiKey, logout, submitLabel, ...actions }),
-    [state, loading, refresh, generateApiKey, logout, submitLabel, actions],
+    () => ({ state, loading, refresh, selectTrace, generateApiKey, logout, submitLabel, ...actions }),
+    [state, loading, refresh, selectTrace, generateApiKey, logout, submitLabel, actions],
   );
 
   return <DashboardContext.Provider value={value}>{children}</DashboardContext.Provider>;

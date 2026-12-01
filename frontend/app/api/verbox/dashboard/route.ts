@@ -36,6 +36,7 @@ export async function GET(req: NextRequest) {
   const pollIntervalMs = Number(process.env.VERBOX_POLL_INTERVAL_MS || '5000') || 5000;
   const reviewerDefault = process.env.VERBOX_REVIEWER_NAME || 'reviewer';
   const token = req.cookies.get('verbox_token')?.value;
+  const traceIdParam = req.nextUrl.searchParams.get('trace_id');
 
   if (!token) {
     return NextResponse.json({
@@ -48,6 +49,7 @@ export async function GET(req: NextRequest) {
       verdicts: [],
       trustScores: [],
       contradictions: [],
+      topology: null,
       reviewFeed: [],
       agreementMetrics: null,
     }, { status: 401 });
@@ -65,18 +67,24 @@ export async function GET(req: NextRequest) {
       verdicts: [],
       trustScores: [],
       contradictions: [],
+      topology: null,
       reviewFeed: [],
       agreementMetrics: null,
     });
   }
 
   try {
-    const [meRes, statsRes, verdictsRes, trustRes, contradictionsRes, reviewRes, agreementRes] = await Promise.allSettled([
+    const topoUrl = traceIdParam
+      ? `${backendUrl}/metrics/topology?trace_id=${encodeURIComponent(traceIdParam)}`
+      : `${backendUrl}/metrics/topology`;
+
+    const [meRes, statsRes, verdictsRes, trustRes, contradictionsRes, topoRes, reviewRes, agreementRes] = await Promise.allSettled([
       fetchJson(`${backendUrl}/auth/me`, token),
       fetchJson(`${backendUrl}/metrics/stats`, token),
       fetchJson(`${backendUrl}/metrics/verdicts?limit=50`, token),
       fetchJson(`${backendUrl}/metrics/trust-scores`, token),
       fetchJson(`${backendUrl}/metrics/contradictions?limit=50`, token),
+      fetchJson(topoUrl, token),
       fetchJson(`${backendUrl}/feedback/review?limit=50`, token),
       fetchJson(`${backendUrl}/feedback/metrics`, token),
     ]);
@@ -88,7 +96,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ authenticated: false, user: null }, { status: 401 });
     }
 
-    const anyFulfilled = [meRes, statsRes, verdictsRes, trustRes, contradictionsRes, reviewRes, agreementRes].some(
+    const anyFulfilled = [meRes, statsRes, verdictsRes, trustRes, contradictionsRes, topoRes, reviewRes, agreementRes].some(
       (r) => r.status === 'fulfilled',
     );
 
@@ -103,6 +111,7 @@ export async function GET(req: NextRequest) {
         verdicts: [],
         trustScores: [],
         contradictions: [],
+        topology: null,
         reviewFeed: [],
         agreementMetrics: null,
       });
@@ -116,6 +125,7 @@ export async function GET(req: NextRequest) {
     const verdicts = verdictsRes.status === 'fulfilled' ? verdictsRes.value.items ?? [] : [];
     const trustScores = trustRes.status === 'fulfilled' ? trustRes.value.items ?? [] : [];
     const contradictions = contradictionsRes.status === 'fulfilled' ? contradictionsRes.value.items ?? [] : [];
+    const topology = topoRes.status === 'fulfilled' ? topoRes.value : null;
     const reviewFeed = reviewRes.status === 'fulfilled' ? reviewRes.value.items ?? [] : [];
     const agreementMetrics = agreementRes.status === 'fulfilled' ? agreementRes.value : null;
 
@@ -129,6 +139,7 @@ export async function GET(req: NextRequest) {
       verdicts,
       trustScores,
       contradictions,
+      topology,
       reviewFeed,
       agreementMetrics,
     });
@@ -143,6 +154,7 @@ export async function GET(req: NextRequest) {
       verdicts: [],
       trustScores: [],
       contradictions: [],
+      topology: null,
       reviewFeed: [],
       agreementMetrics: null,
     });

@@ -33,7 +33,11 @@ export default function Header({ active, onTabChange, onOpenDemo, onOpenApiKey }
       <div className="flex flex-wrap items-center justify-between gap-3 lg:flex-nowrap">
         {/* Brand */}
         <div className="bg-cream-surface rounded-full pl-1.5 pr-4 py-1.5 flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-full bg-terracotta flex items-center justify-center font-bold text-white text-sm">V</div>
+          <img
+            src="/logo.png"
+            alt="VerboX"
+            className="w-9 h-9 rounded-full object-contain bg-black p-1"
+          />
           <span className="font-semibold text-[15px] tracking-tight text-charcoal">VerboX</span>
         </div>
 
