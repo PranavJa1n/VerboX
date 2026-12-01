@@ -25,3 +25,4 @@ next-env.d.ts
 frontend/venv/
 
 logs.txt
+howTo.md
