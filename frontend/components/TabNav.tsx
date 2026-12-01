@@ -6,7 +6,6 @@ export const TABS: { id: TabId; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'policy', label: 'Policy Feed' },
   { id: 'swarm', label: 'Swarm Topology' },
-  { id: 'benchmarks', label: 'Benchmarks' },
   { id: 'hitl', label: 'Review Queue' },
 ];
 

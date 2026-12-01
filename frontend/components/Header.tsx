@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+import { useDashboard } from '@/lib/dashboard-store';
 import type { TabId } from '@/lib/types';
 import TabNav from './TabNav';
 import ThemeToggle from './ThemeToggle';
@@ -11,9 +13,21 @@ interface Props {
   active: TabId;
   onTabChange: (t: TabId) => void;
   onOpenDemo: () => void;
+  onOpenApiKey: () => void;
 }
 
-export default function Header({ active, onTabChange, onOpenDemo }: Props) {
+export default function Header({ active, onTabChange, onOpenDemo, onOpenApiKey }: Props) {
+  const { state, refresh, logout } = useDashboard();
+  const [spinning, setSpinning] = useState(false);
+
+  const handleRefresh = async () => {
+    setSpinning(true);
+    await refresh();
+    setSpinning(false);
+  };
+
+  const username = state.user?.username || state.reviewerDefault;
+
   return (
     <header className="sticky top-0 z-50 px-4 sm:px-6 lg:px-8 pt-4 pb-3 bg-cream/85 backdrop-blur">
       <div className="flex flex-wrap items-center justify-between gap-3 lg:flex-nowrap">
@@ -23,25 +37,54 @@ export default function Header({ active, onTabChange, onOpenDemo }: Props) {
           <span className="font-semibold text-[15px] tracking-tight text-charcoal">VerboX</span>
         </div>
 
-        {/* Center navigation (full row on small screens) */}
+        {/* Center navigation */}
         <div className="order-last w-full flex justify-center lg:order-none lg:w-auto min-w-0">
           <TabNav active={active} onChange={onTabChange} />
         </div>
 
         {/* Actions */}
         <div className="flex items-center gap-2 sm:gap-3">
-          <button type="button" className={circleBtn + ' hidden sm:flex'} aria-label="Search">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="M20 20l-3.5-3.5" />
+          <span
+            className={
+              'hidden sm:inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold ' +
+              (state.online ? 'bg-sage-light text-sage' : 'bg-terracotta-light text-terracotta')
+            }
+            title={state.lastUpdated ? `Last synced ${state.lastUpdated}` : 'Waiting for backend'}
+          >
+            <span className={'w-1.5 h-1.5 rounded-full ' + (state.online ? 'bg-sage' : 'bg-terracotta')} />
+            {state.online ? 'Live' : 'Offline'}
+          </span>
+
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className={circleBtn}
+            aria-label="Refresh dashboard"
+            title="Refresh from backend"
+          >
+            <svg
+              className={spinning ? 'animate-spin' : ''}
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <path d="M21 3v6h-6" />
             </svg>
           </button>
-          <button type="button" className={circleBtn + ' relative hidden sm:flex'} aria-label="Notifications">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z" />
-              <path d="M10 20a2 2 0 0 0 4 0" />
-            </svg>
-            <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-terracotta" />
+
+          <button
+            type="button"
+            onClick={onOpenApiKey}
+            className="h-10 px-4 rounded-full bg-cream-surface hover:bg-cream-warm text-charcoal text-[13px] font-semibold border border-cream-border transition-colors"
+          >
+            API Key
           </button>
 
           <button
@@ -54,14 +97,21 @@ export default function Header({ active, onTabChange, onOpenDemo }: Props) {
             <span>Live Demo</span>
           </button>
 
-          {/* ThemeToggle picks up its look from the global pill rules */}
           <ThemeToggle />
 
-          <div className="hidden md:flex items-center gap-2.5 bg-cream-surface rounded-full pl-1.5 pr-4 py-1.5">
-            <div className="w-8 h-8 rounded-full bg-charcoal text-cream-surface flex items-center justify-center text-[11px] font-semibold">MG</div>
+          <div className="hidden md:flex items-center gap-2.5 bg-cream-surface rounded-full pl-1.5 pr-3 py-1.5">
+            <div className="w-8 h-8 rounded-full bg-charcoal text-cream-surface flex items-center justify-center text-[11px] font-semibold">
+              {username.slice(0, 2).toUpperCase()}
+            </div>
             <div className="leading-tight">
-              <p className="text-[13px] font-semibold text-charcoal">Mahadev G.</p>
-              <p className="text-[11px] text-charcoal-subtle">Admin</p>
+              <p className="text-[13px] font-semibold text-charcoal">{username}</p>
+              <button
+                type="button"
+                onClick={logout}
+                className="text-[11px] text-terracotta hover:underline"
+              >
+                Log out
+              </button>
             </div>
           </div>
         </div>

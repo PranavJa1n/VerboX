@@ -1,4 +1,10 @@
-export type TabId = 'overview' | 'policy' | 'swarm' | 'benchmarks' | 'hitl';
+export type TabId = 'overview' | 'policy' | 'swarm' | 'hitl';
+
+export interface UserProfile {
+  username: string;
+  email: string;
+  api_key_prefix?: string | null;
+}
 
 export type Decision = 'blocked' | 'failsafe' | 'halted' | 'paused' | 'cached' | 'allowed';
 
@@ -23,9 +29,13 @@ export interface Contradiction {
 
 export interface HitlCard {
   id: string;
+  traceId?: string;
+  flagType?: string;
+  promptVersion?: string;
   reasoning: string;
   confidence: number;
   label?: string;
+  correctionNote?: string;
   isNew?: boolean;
 }
 
@@ -40,11 +50,18 @@ export type StatKey = keyof Stats;
 
 export interface FleetRow {
   agent: string;
-  version: string;
   clean: number;
   flagged: number;
   trust: string;
-  flaggedTone: 'amber' | 'terracotta' | 'muted';
+}
+
+export interface AgreementMetrics {
+  total: number;
+  agree: number;
+  disagree: number;
+  partially_correct: number;
+  agreement_rate_pct: number;
+  by_version: Record<string, { total: number; agree: number; rate_pct: number }>;
 }
 
 export type StageId = 'agent' | 'sdk' | 'tier1' | 'cache' | 'stream' | 'tier2' | 'hitl' | 'ui';
