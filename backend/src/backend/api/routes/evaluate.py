@@ -4,6 +4,7 @@ from backend.dedup.cache import Cache
 from backend.policy.evaluator import evaluate
 from backend.policy.schema import PolicyRule
 from backend.api.dependencies import get_policy_rules
+from backend.auth.deps import get_user_by_api_key
 
 router = APIRouter()
 
@@ -11,7 +12,11 @@ dedup_cache = Cache()
 
 
 @router.post("/", response_model=EvaluationResponse)
-async def evaluate_tool_call(request: EvaluationRequest, rules_by_tool: dict[str, list[PolicyRule]] = Depends(get_policy_rules),):
+async def evaluate_tool_call(
+    request: EvaluationRequest,
+    rules_by_tool: dict[str, list[PolicyRule]] = Depends(get_policy_rules),
+    username: str = Depends(get_user_by_api_key),
+):
     """
     Tier 1 Gatekeeper: Evaluates deterministic policies and intercepts duplicate calls.
     """
@@ -31,7 +36,7 @@ async def evaluate_tool_call(request: EvaluationRequest, rules_by_tool: dict[str
             )
  
         # GATE 2: The Dedup / Cache Check
-        cached_data = await dedup_cache.async_orchestrator(request)
+        cached_data = await dedup_cache.async_orchestrator(request, username=username)
         print('checking cache')
         print(cached_data)
         if cached_data is not False:

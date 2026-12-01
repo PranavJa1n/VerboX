@@ -18,6 +18,7 @@ class MongoClient:
         self.db = self.client[self.db_name]
         self.traces = self.db["traces"]
         self.verdicts = self.db["verdicts"]
+        self.users = self.db["users"]
 
     async def close(self) -> None:
         await self.client.close()
@@ -35,11 +36,12 @@ class MongoClient:
     async def save_verdict(self, verdict_data: dict) -> None:
         await self.verdicts.insert_one(verdict_data)
 
-    async def get_spans_by_trace(self, trace_id: str) -> list[dict]:
-        """Fetches all spans for a given trace_id from Cosmos DB."""
-        # Find all documents matching the trace_id
-        cursor = self.traces.find({"trace_id": trace_id})
-        # Convert the async cursor to a Python list
+    async def get_spans_by_trace(self, trace_id: str, username: str | None = None) -> list[dict]:
+        """Fetches all spans for a given trace_id (optionally scoped to username)."""
+        query: dict = {"trace_id": trace_id}
+        if username:
+            query["username"] = username
+        cursor = self.traces.find(query)
         spans = await cursor.to_list(length=None)
         for s in spans:
             s.pop("_id", None)

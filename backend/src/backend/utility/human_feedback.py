@@ -63,6 +63,7 @@ class HumanFeedbackLoop:
         reviewer_verdict: Union[str, ReviewerVerdict],
         correction_note: str = "",
         label_id: Optional[str] = None,
+        username: Optional[str] = None,
     ) -> HumanLabel:
         v_enum = reviewer_verdict if isinstance(reviewer_verdict, ReviewerVerdict) else ReviewerVerdict.parse(reviewer_verdict)
         label = HumanLabel(
@@ -73,21 +74,28 @@ class HumanFeedbackLoop:
             correction_note=correction_note,
         )
         doc = label.to_dict()
+        if username:
+            doc["username"] = username
         if self.mongo and hasattr(self.mongo, "db"):
             await self.mongo.db["human_labels"].insert_one(doc)
         else:
             self._labels[label.label_id] = doc
         return label
 
-    async def get_labels_for_verdict(self, verdict_id: str) -> List[Dict[str, Any]]:
+    async def get_labels_for_verdict(self, verdict_id: str, username: Optional[str] = None) -> List[Dict[str, Any]]:
         if self.mongo and hasattr(self.mongo, "db"):
-            cursor = self.mongo.db["human_labels"].find({"verdict_id": verdict_id})
-            return await cursor.to_list(length=None)
+            query: Dict[str, Any] = {"verdict_id": verdict_id}
+            if username:
+                query["username"] = username
+            cursor = self.mongo.db["human_labels"].find(query)
+            docs = await cursor.to_list(length=None)
+            return [_strip_mongo_id(d) for d in docs]
         return [l for l in self._labels.values() if l.get("verdict_id") == verdict_id]
 
-    async def get_all_labels(self) -> List[Dict[str, Any]]:
+    async def get_all_labels(self, username: Optional[str] = None) -> List[Dict[str, Any]]:
         if self.mongo and hasattr(self.mongo, "db"):
-            cursor = self.mongo.db["human_labels"].find({})
+            query: Dict[str, Any] = {"username": username} if username else {}
+            cursor = self.mongo.db["human_labels"].find(query)
             docs = await cursor.to_list(length=None)
             return [_strip_mongo_id(v) for v in docs]
         return list(self._labels.values())
@@ -97,9 +105,12 @@ class HumanFeedbackLoop:
         flag_type: Optional[str] = None,
         agent_id: Optional[str] = None,
         limit: int = 100,
+        username: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         if self.mongo and hasattr(self.mongo, "verdicts"):
             query: Dict[str, Any] = {}
+            if username:
+                query["username"] = username
             if flag_type:
                 query["flags.type"] = flag_type
             cursor = self.mongo.verdicts.find(query).limit(limit)
@@ -139,10 +150,13 @@ class HumanFeedbackLoop:
                     break
         return bool(span) and span.get("agent_id") == agent_id
 
-    async def get_verdict_context(self, verdict_id: str) -> Dict[str, Any]:
+    async def get_verdict_context(self, verdict_id: str, username: Optional[str] = None) -> Dict[str, Any]:
         verdict = None
         if self.mongo and hasattr(self.mongo, "verdicts"):
-            verdict = await self.mongo.verdicts.find_one({"verdict_id": verdict_id})
+            query: Dict[str, Any] = {"verdict_id": verdict_id}
+            if username:
+                query["username"] = username
+            verdict = await self.mongo.verdicts.find_one(query)
             if verdict:
                 verdict = _strip_mongo_id(verdict)
         verdict = verdict or self._verdicts.get(verdict_id)
@@ -152,15 +166,18 @@ class HumanFeedbackLoop:
         tid = verdict.get("trace_id")
         spans = []
         if self.mongo and hasattr(self.mongo, "get_spans_by_trace"):
-            spans = await self.mongo.get_spans_by_trace(tid)
+            spans = await self.mongo.get_spans_by_trace(tid, username=username)
         elif self.mongo and hasattr(self.mongo, "traces"):
-            spans = await self.mongo.traces.find({"trace_id": tid}).to_list(length=None)
+            span_q: Dict[str, Any] = {"trace_id": tid}
+            if username:
+                span_q["username"] = username
+            spans = await self.mongo.traces.find(span_q).to_list(length=None)
         else:
             spans = self._traces.get(tid, [])
 
         target_span = next((s for s in spans if s.get("span_id") == verdict.get("span_id")), None)
         prior_steps = [s for s in spans if s.get("span_id") != verdict.get("span_id")]
-        labels = await self.get_labels_for_verdict(verdict_id)
+        labels = await self.get_labels_for_verdict(verdict_id, username=username)
 
         return {
             "verdict": verdict,

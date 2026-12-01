@@ -17,21 +17,21 @@ class Cache:
             return [self.normalized(v) for v in arguments]
         return arguments
 
-    def get_cache(self, tool_name: str, norm_args: dict) -> str:
-        """Generate cache key using hash(tool_name + normalized(arguments))"""
+    def get_cache(self, tool_name: str, norm_args: dict, username: str = "default") -> str:
+        """Generate cache key using username + hash(tool_name + normalized(arguments))"""
         arg_str = json.dumps(norm_args)
         data_to_hash = f"{tool_name}:{arg_str}".encode('utf-8')
-        return hashlib.sha256(data_to_hash).hexdigest()
+        return f"{username}:{hashlib.sha256(data_to_hash).hexdigest()}"
 
-    async def async_orchestrator(self, request: EvaluationRequest):
+    async def async_orchestrator(self, request: EvaluationRequest, username: str = "default"):
         """Intercepts the tool request, atomically claims execution rights, or returns cached data."""
         # 1. Normalize and hash the input from the Pydantic model
         norm_args = self.normalized(request.arguments)
-        key = self.get_cache(request.tool_name, norm_args)
+        key = self.get_cache(request.tool_name, norm_args, username=username)
 
         existing_result = self.client.get(key)
         if existing_result and not str(existing_result).startswith("CLAIMED_BY_"):
-            self.client.increment_duplicate_counter()
+            self.client.increment_duplicate_counter(username=username)
             try:
                 return json.loads(existing_result)
             except (json.JSONDecodeError, TypeError):
@@ -49,7 +49,7 @@ class Cache:
         for _ in range(30): 
             result = self.client.get(key)
             if result and not str(result).startswith("CLAIMED_BY_"):
-                self.client.increment_duplicate_counter()
+                self.client.increment_duplicate_counter(username=username)
                 try:
                     return json.loads(result)
                 except (json.JSONDecodeError, TypeError):
@@ -58,10 +58,10 @@ class Cache:
             
         return False
 
-    def save_result(self, request: EvaluationRequest, result_data: dict):
+    def save_result(self, request: EvaluationRequest, result_data: dict, username: str = "default"):
         """Called by the agent after it finishes executing the tool to resolve the claim."""
         norm_args = self.normalized(request.arguments)
-        key = self.get_cache(request.tool_name, norm_args)
+        key = self.get_cache(request.tool_name, norm_args, username=username)
         
         # Overwrite the 'CLAIMED_BY_...' string with the actual JSON payload
         self.client.set(key, json.dumps(result_data))

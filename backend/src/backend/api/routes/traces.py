@@ -1,6 +1,6 @@
 import asyncio
 from dataclasses import asdict
-from fastapi import APIRouter, BackgroundTasks, status
+from fastapi import APIRouter, BackgroundTasks, Depends, status
 from backend.schemas.trace import TraceSpan, TraceIngestionResponse
 from backend.mongo_util.mongo_client import mongo_client
 from backend.judge.judge import evaluate
@@ -10,13 +10,14 @@ from backend.contradiction_detection.engine import AgnosticContradictionEngine
 import uuid
 from backend.judge.judge import Verdict, Flag
 from backend.judge.prompt import PROMPT_VERSION
+from backend.auth.deps import get_user_by_api_key
 from datetime import datetime
 
 dedup_cache = Cache()
 router = APIRouter()
 contradiction_engine = AgnosticContradictionEngine()
 
-async def process_and_store_trace(span: TraceSpan):
+async def process_and_store_trace(span: TraceSpan, username: str):
     """
     This function runs entirely in the background after the HTTP connection closes.
     If it crashes, it drops the trace, but the agent's workflow is never interrupted.
@@ -29,12 +30,13 @@ async def process_and_store_trace(span: TraceSpan):
                         arguments=span.tool_arguments,
                         policy="system_defaults"
                 )
-            dedup_cache.save_result(mock_request, span.tool_result)
+            dedup_cache.save_result(mock_request, span.tool_result, username=username)
         
         # Convert the Pydantic model to a dict, using the OTel alias names
         span_data = span.model_dump(by_alias=True)
+        span_data["username"] = username
         await mongo_client.save_span(span_data)
-        print(f"Background: Successfully saved span {span.span_id} for trace {span.trace_id}")
+        print(f"Background: Successfully saved span {span.span_id} for trace {span.trace_id} (user={username})")
         
         # now trigger the tier 2 LLM judge.
         step = {
@@ -46,7 +48,9 @@ async def process_and_store_trace(span: TraceSpan):
         }
         verdict = await asyncio.to_thread(evaluate, step)
 
-        await mongo_client.save_verdict(verdict.model_dump())
+        verdict_data = verdict.model_dump()
+        verdict_data["username"] = username
+        await mongo_client.save_verdict(verdict_data)
         
         print(f"Background: Verdict stored for span {span.span_id} ({len(verdict.flags)} flags)")
     
@@ -56,14 +60,18 @@ async def process_and_store_trace(span: TraceSpan):
         print(f"Background: Dropped trace {span.span_id} due to error: {e}")
 
 @router.post("/", response_model=TraceIngestionResponse, status_code=status.HTTP_202_ACCEPTED)
-async def ingest_trace(span: TraceSpan, background_tasks: BackgroundTasks):
+async def ingest_trace(
+    span: TraceSpan,
+    background_tasks: BackgroundTasks,
+    username: str = Depends(get_user_by_api_key),
+):
     """
     Fire-and-forget telemetry endpoint.
     Accepts GenAI OTel spans and queues them for asynchronous DB storage and Tier 2 evaluation.
     """
     
     # 1. Instantly offload the heavy lifting to the FastAPI background thread pool
-    background_tasks.add_task(process_and_store_trace, span)
+    background_tasks.add_task(process_and_store_trace, span, username)
 
     # 2. Return success to the SDK in less than 5 milliseconds
     return TraceIngestionResponse(
@@ -72,12 +80,12 @@ async def ingest_trace(span: TraceSpan, background_tasks: BackgroundTasks):
         message="Span buffered for asynchronous processing."
     )
 
-async def run_batch_deep_pass(trace_id: str):
+async def run_batch_deep_pass(trace_id: str, username: str):
     """Runs when the swarm finishes a task (The Batch Deep Pass)."""
     try:
-        print(f"\n🧠 [Module 2] Starting Batch Deep Pass for Swarm Trace: {trace_id}")
+        print(f"\n🧠 [Module 2] Starting Batch Deep Pass for Swarm Trace: {trace_id} (user={username})")
         
-        all_spans = await mongo_client.get_spans_by_trace(trace_id)
+        all_spans = await mongo_client.get_spans_by_trace(trace_id, username=username)
         
         swarm_claims = []
         for span in all_spans:
@@ -123,7 +131,9 @@ async def run_batch_deep_pass(trace_id: str):
                 evaluated_at=datetime.now(),
             )
 
-            await mongo_client.save_verdict(verdict.model_dump())
+            verdict_data = verdict.model_dump()
+            verdict_data["username"] = username
+            await mongo_client.save_verdict(verdict_data)
             print(f"💾 [Module 2] Contradiction Verdict saved to Cosmos DB.")
         else:
             print(f"✅ [Module 2] Swarm is logically consistent. No contradictions found.")
@@ -132,7 +142,11 @@ async def run_batch_deep_pass(trace_id: str):
         print(f"❌ Batch Deep Pass failed: {e}")
 
 @router.post("/{trace_id}/complete", status_code=202)
-async def complete_trace(trace_id: str, background_tasks: BackgroundTasks):
+async def complete_trace(
+    trace_id: str,
+    background_tasks: BackgroundTasks,
+    username: str = Depends(get_user_by_api_key),
+):
     """Endpoint called by the SDK when the LangGraph thread finishes."""
-    background_tasks.add_task(run_batch_deep_pass, trace_id)
+    background_tasks.add_task(run_batch_deep_pass, trace_id, username)
     return {"message": "Batch deep pass initiated for swarm trace."}
