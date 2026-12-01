@@ -1,0 +1,16 @@
+rules:
+  - policy: block_large_scaling
+    tool: scale_asg_tool
+    field: new_capacity
+    operator: ">"
+    value: 10
+    action: block
+    message: "Scaling beyond 10 instances requires manual approval"
+
+  - policy: block_protected_rollback
+    tool: rollback_k8s_deployment_tool
+    field: deployment_name
+    operator: "=="
+    value: "testing-protective"
+    action: block
+    message: "Rollback of testing-protective requires manual approval"
