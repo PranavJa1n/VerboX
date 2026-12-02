@@ -61,6 +61,22 @@ async def get_review_feed(
                 vid = v.get("verdict_id")
                 if vid in label_map:
                     v["human_label"] = label_map[vid]
+
+        span_ids = [v["span_id"] for v in items if v.get("span_id")]
+        if span_ids:
+            spans = await mongo_client.traces.find(
+                {"username": user["username"], "span_id": {"$in": span_ids}}
+            ).to_list(length=None)
+            span_map = {s["span_id"]: s for s in spans}
+            for v in items:
+                s = span_map.get(v.get("span_id"))
+                if s:
+                    v["span_context"] = {
+                        "agent_id": s.get("agent_id", "unknown"),
+                        "tool_name": s.get("gen_ai.tool.name", s.get("tool_name", "unknown")),
+                        "arguments": s.get("gen_ai.tool.call.arguments", s.get("tool_arguments", {})),
+                        "result": s.get("gen_ai.tool.call.result", s.get("tool_result")),
+                    }
         return {"count": len(items), "items": items}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to fetch review feed: {str(e)}")
