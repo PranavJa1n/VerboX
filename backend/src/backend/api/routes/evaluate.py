@@ -5,7 +5,6 @@ from backend.schemas.evaluate import EvaluationRequest, EvaluationResponse
 from backend.dedup.cache import Cache
 from backend.policy.evaluator import evaluate
 from backend.policy.schema import PolicyRule
-from backend.api.dependencies import get_policy_rules
 from backend.auth.deps import get_user_by_api_key
 from backend.mongo_util.mongo_client import mongo_client, normalize_project_name
 
@@ -52,16 +51,21 @@ async def _log_guardrail_event(
 @router.post("/", response_model=EvaluationResponse)
 async def evaluate_tool_call(
     request: EvaluationRequest,
-    rules_by_tool: dict[str, list[PolicyRule]] = Depends(get_policy_rules),
     username: str = Depends(get_user_by_api_key),
 ):
     """
-    Tier 1 Gatekeeper: Evaluates deterministic policies and intercepts duplicate calls.
+    Tier 1 Gatekeeper: Evaluates per-project deterministic policies and intercepts duplicate calls.
     """
     try:
         project = await mongo_client.ensure_project(username, request.project)
 
-        # GATE 1: Deterministic Policy Check (the YAML rules)
+        raw_rules = await mongo_client.get_project_rules(username, project)
+        rules_by_tool: dict[str, list[PolicyRule]] = {}
+        for rule_dict in raw_rules:
+            rule = PolicyRule.form_dict(rule_dict)
+            rules_by_tool.setdefault(rule.tool, []).append(rule)
+
+        # GATE 1: Deterministic Policy Check (per-project YAML rules; empty = allow)
         policy_decision = evaluate(
             tool_name=request.tool_name,
             arguments=request.arguments,

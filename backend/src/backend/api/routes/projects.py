@@ -2,14 +2,19 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from backend.auth.deps import get_current_user
+from backend.auth.deps import get_current_user, get_username_from_jwt_or_api_key
 from backend.mongo_util.mongo_client import mongo_client, normalize_project_name
+from backend.policy.schema import PolicyRule
 
 router = APIRouter()
 
 
 class CreateProjectRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=60, description="Project name (e.g. 'pixos', 'troy')")
+
+
+class UpsertProjectRulesRequest(BaseModel):
+    rules: list[dict] = Field(default_factory=list, description="List of YAML policy rule dicts")
 
 
 @router.get("")
@@ -57,3 +62,29 @@ async def create_project(req: CreateProjectRequest, user: dict = Depends(get_cur
         "created_at": now,
     })
     return {"name": name, "created_at": now.isoformat()}
+
+
+@router.get("/{project}/rules")
+async def get_project_rules(
+    project: str,
+    username: str = Depends(get_username_from_jwt_or_api_key),
+):
+    name = normalize_project_name(project)
+    rules = await mongo_client.get_project_rules(username, name)
+    return {"project": name, "count": len(rules), "rules": rules}
+
+
+@router.put("/{project}/rules")
+async def put_project_rules(
+    project: str,
+    req: UpsertProjectRulesRequest,
+    username: str = Depends(get_username_from_jwt_or_api_key),
+):
+    for rule_dict in req.rules:
+        try:
+            PolicyRule.form_dict(rule_dict)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid policy rule: {exc}") from exc
+
+    name = await mongo_client.save_project_rules(username, project, req.rules)
+    return {"project": name, "count": len(req.rules), "status": "updated"}

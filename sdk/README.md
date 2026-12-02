@@ -13,7 +13,7 @@ pip install verbox
 Add your verboX project name and API key to your `.env` file:
 
 ```env
-PROJECT_NAME="pixos"
+PROJECT_NAME="my-agent-app"
 VERBOX_KEY="vbx_live_..."
 ```
 
@@ -33,4 +33,26 @@ def scale_asg_tool(asg_name: str, new_capacity: int):
 complete_trace(trace_id)
 ```
 
-You can also pass `api_key="vbx_live_..."` or `project="pixos"` explicitly to `@guard`, `@trace`, or `complete_trace`.
+## Optional: Custom Tier 1 Policies (`.verbox/config.py`)
+
+If you want deterministic YAML policy guardrails for your project, initialize `.verbox/`:
+
+```bash
+verbox init --project my-agent-app
+```
+
+This creates `.verbox/config.py` and `.verbox/rules.yaml`:
+
+```python
+# .verbox/config.py
+PROJECT_NAME = "my-agent-app"
+POLICY_FILES = ["./rules.yaml"]
+```
+
+Edit `.verbox/rules.yaml` and sync your rules to verboX:
+
+```bash
+verbox push
+```
+
+Projects without pushed rules allow all calls through Tier 1 and still receive Redis deduplication and Tier 2 LLM auditing.

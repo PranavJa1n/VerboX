@@ -990,7 +990,7 @@ requires-dist = [
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "python-dotenv", specifier = ">=1.2.3" },
     { name = "redis", specifier = ">=8.1.0" },
-    { name = "verbox", specifier = ">=0.2.0" },
+    { name = "verbox", specifier = ">=0.3.0" },
 ]
 
 [[package]]
@@ -1616,15 +1616,16 @@ wheels = [
 
 [[package]]
 name = "verbox"
-version = "0.2.0"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "python-dotenv" },
+    { name = "pyyaml" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4f/34/d18a26abcbbfd74aaa6b7b6873b3af40669e56071cb7f77145e24c91e717/verbox-0.2.0.tar.gz", hash = "sha256:d7ead1ea24c83b7768a866827dd22703f3e6b3d288f5a8265f09813ed8bbd835", size = 4111, upload-time = "2026-12-02T14:10:06.061Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/77/a3/7d754f978a49d4135c1b8b35b2f3b2fdd17839bd93846e39f3ebd45cafed/verbox-0.3.0.tar.gz", hash = "sha256:0fcb8f4fc4e9ec910e8fbd0d14b0564753737cfa5e5a5a13e1442ce0874b8501", size = 6032, upload-time = "2026-12-02T14:37:03.574Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1b/1a/d7d1cece4ee8dfd36e183b79dece2ac09c1ccf3f09f8148377bc46f63244/verbox-0.2.0-py3-none-any.whl", hash = "sha256:a8946da3887d1c47bab869e5df8f01ffa46a80bd95876dfbdc78547aa08e3d2a", size = 6605, upload-time = "2026-12-02T14:10:04.36Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/81/4a801647599387c013e3cd76d2e0ca5dc19efc17e80198e987c1263d78b4/verbox-0.3.0-py3-none-any.whl", hash = "sha256:73d5ca43a78b0df8e89e6ed0003cd6ad10b818a53d7eef5b6a73e61ff5744039", size = 9144, upload-time = "2026-12-02T14:37:02.629Z" },
 ]
 
 [[package]]

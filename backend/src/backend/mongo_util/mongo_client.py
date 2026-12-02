@@ -29,6 +29,7 @@ class MongoClient:
         self.verdicts = self.db["verdicts"]
         self.users = self.db["users"]
         self.projects = self.db["projects"]
+        self.policies = self.db["policies"]
 
     async def ensure_project(self, username: str, project: str | None) -> str:
         name = normalize_project_name(project)
@@ -38,6 +39,29 @@ class MongoClient:
             upsert=True,
         )
         return name
+
+    async def save_project_rules(self, username: str, project: str | None, rules: list[dict]) -> str:
+        name = await self.ensure_project(username, project)
+        await self.policies.update_one(
+            {"username": username, "project": name},
+            {
+                "$set": {
+                    "username": username,
+                    "project": name,
+                    "rules": rules,
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+            upsert=True,
+        )
+        return name
+
+    async def get_project_rules(self, username: str, project: str | None) -> list[dict]:
+        name = normalize_project_name(project)
+        doc = await self.policies.find_one({"username": username, "project": name})
+        if not doc:
+            return []
+        return doc.get("rules", [])
 
     async def close(self) -> None:
         await self.client.close()

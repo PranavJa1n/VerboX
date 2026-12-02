@@ -116,3 +116,24 @@ def complete_trace(trace_id: str, api_key: str | None = None, project: str | Non
     except requests.RequestException as exc:
         logger.warning("Verbox backend unreachable for /traces/complete (%s).", exc)
         return None
+
+
+def push_policies(rules: list[dict], api_key: str | None = None, project: str | None = None) -> dict:
+    """
+    Uploads policy rules for the project to PUT /projects/{project}/rules.
+    """
+    resolved_key = _resolve_api_key(api_key)
+    if not resolved_key:
+        raise RuntimeError("Missing VERBOX_KEY in .env or api_key argument.")
+
+    resolved_project = _resolve_project(project)
+    url = f"{config.backend_base_url}/projects/{resolved_project}/rules"
+    headers = {"X-API-Key": resolved_key, "Content-Type": "application/json"}
+    response = requests.put(
+        url=url,
+        json={"rules": rules},
+        headers=headers,
+        timeout=max(config.timeout_seconds, 15.0),
+    )
+    response.raise_for_status()
+    return response.json()

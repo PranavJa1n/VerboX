@@ -57,3 +57,18 @@ async def get_user_by_api_key(
         )
 
     return user["username"]
+
+
+async def get_username_from_jwt_or_api_key(
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> str:
+    if x_api_key:
+        return await get_user_by_api_key(x_api_key=x_api_key)
+    if authorization:
+        user = await get_current_user(authorization=authorization)
+        return user["username"]
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Missing X-API-Key or Authorization header",
+    )
