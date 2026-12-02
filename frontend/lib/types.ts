@@ -89,6 +89,12 @@ export interface TopologyData {
 export interface HitlCard {
   id: string;
   traceId?: string;
+  verdictType?: string;
+  agentId?: string;
+  toolName?: string;
+  arguments?: Record<string, unknown>;
+  result?: Record<string, unknown> | null;
+  evaluatedAt?: string;
   flagType?: string;
   promptVersion?: string;
   reasoning: string;

@@ -65,17 +65,23 @@ export default function HitlQueue() {
         <div className="space-y-4">
           {state.hitl.map((h) => {
             const isBusy = submittingId === h.id;
+            const timeLabel = h.evaluatedAt ? String(h.evaluatedAt).slice(0, 19).replace('T', ' ') + ' UTC' : '';
             return (
               <div
                 key={h.id}
                 className={'bg-cream-warm border border-cream-border rounded-[4px] p-5 space-y-4 ' + (h.isNew ? 'flash' : '')}
               >
                 <div className="flex flex-wrap items-center justify-between font-mono text-xs gap-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <span className="text-terracotta font-semibold">Verdict ID: {h.id}</span>
                     {h.flagType && (
-                      <span className="px-2 py-0.5 rounded-[4px] bg-cream-surface border border-cream-border text-charcoal-muted">
+                      <span className="px-2 py-0.5 rounded-[4px] bg-cream-surface border border-cream-border text-charcoal font-medium">
                         {h.flagType}
+                      </span>
+                    )}
+                    {h.verdictType && (
+                      <span className="px-2 py-0.5 rounded-[4px] bg-cream-surface border border-cream-border text-charcoal-muted">
+                        {h.verdictType}
                       </span>
                     )}
                     {h.promptVersion && (
@@ -84,6 +90,49 @@ export default function HitlQueue() {
                   </div>
                   <span className="text-charcoal-muted">Confidence: {h.confidence}%</span>
                 </div>
+
+                {/* Agent, Tool, Trace metadata */}
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs font-mono bg-cream-surface px-3.5 py-2.5 rounded-xl border border-cream-border">
+                  {h.agentId ? (
+                    <span>
+                      <span className="text-charcoal-subtle">Agent: </span>
+                      <span className="text-charcoal font-semibold">{h.agentId}</span>
+                    </span>
+                  ) : h.verdictType === 'contradiction' ? (
+                    <span className="text-amber font-semibold">Multi-Agent Swarm Contradiction</span>
+                  ) : null}
+                  {h.toolName && (
+                    <span>
+                      <span className="text-charcoal-subtle">Tool: </span>
+                      <span className="text-terracotta font-semibold">{h.toolName}</span>
+                    </span>
+                  )}
+                  {h.traceId && (
+                    <span>
+                      <span className="text-charcoal-subtle">Trace: </span>
+                      <span className="text-charcoal-muted">{h.traceId}</span>
+                    </span>
+                  )}
+                  {timeLabel && <span className="text-charcoal-subtle ml-auto">{timeLabel}</span>}
+                </div>
+
+                {/* Arguments & Result preview when available */}
+                {(h.arguments || h.result) && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] font-mono">
+                    {h.arguments && (
+                      <div className="bg-cream-surface border border-cream-border rounded-xl p-3 space-y-1">
+                        <span className="text-charcoal-subtle uppercase tracking-wider">Arguments</span>
+                        <pre className="text-charcoal overflow-x-auto">{JSON.stringify(h.arguments, null, 2)}</pre>
+                      </div>
+                    )}
+                    {h.result && (
+                      <div className="bg-cream-surface border border-cream-border rounded-xl p-3 space-y-1">
+                        <span className="text-charcoal-subtle uppercase tracking-wider">Tool Result</span>
+                        <pre className="text-charcoal overflow-x-auto">{JSON.stringify(h.result, null, 2)}</pre>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <p className="text-xs font-mono text-charcoal bg-cream-surface p-3.5 rounded-[4px] border border-cream-border">
                   Reasoning: &quot;{h.reasoning}&quot;

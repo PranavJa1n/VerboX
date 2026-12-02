@@ -50,9 +50,21 @@ interface RawReviewFlag {
 
 interface RawReviewVerdict {
   verdict_id?: string;
+  verdict_type?: string;
   trace_id?: string;
   prompt_version?: string;
+  evaluated_at?: string;
+  agent_id?: string;
+  tool_name?: string;
+  arguments?: Record<string, unknown>;
+  result?: Record<string, unknown> | null;
   flags?: RawReviewFlag[];
+  span_context?: {
+    agent_id?: string;
+    tool_name?: string;
+    arguments?: Record<string, unknown>;
+    result?: Record<string, unknown> | null;
+  } | null;
   human_label?: {
     reviewer_verdict?: string;
     correction_note?: string;
@@ -126,6 +138,12 @@ function mapReviewItems(rawItems: RawReviewVerdict[], existing: HitlCard[]): Hit
       return {
         id,
         traceId: v.trace_id,
+        verdictType: v.verdict_type || 'step',
+        agentId: v.span_context?.agent_id || v.agent_id,
+        toolName: v.span_context?.tool_name || v.tool_name,
+        arguments: v.span_context?.arguments || v.arguments,
+        result: v.span_context?.result !== undefined ? v.span_context.result : v.result,
+        evaluatedAt: v.evaluated_at,
         flagType: topFlag.type || 'clean',
         promptVersion: v.prompt_version || 'v1',
         reasoning: topFlag.reason || 'No flags raised — step evaluated as clean.',
