@@ -62,11 +62,11 @@ export default function LoginClient({ docsUrl, aboutUrl }: LoginClientProps) {
   return (
     <div className="min-h-screen m-0 p-0 flex flex-col bg-black font-sans text-slate-100 w-full items-center justify-between overflow-x-hidden">
       {/* NAV */}
-      <nav className="bg-black/85 backdrop-blur w-[92%] md:w-[90%] my-4 md:my-10 sticky top-3 md:top-10 z-10 border border-white/80 rounded-br-2xl rounded-tl-2xl text-orange-100 px-4 md:px-8">
-        <div className="flex items-center justify-between gap-3 h-16 md:h-20">
+      <nav className="bg-black/85 backdrop-blur w-[94%] sm:w-[92%] md:w-[90%] my-4 md:my-10 sticky top-3 md:top-10 z-20 border border-white/80 rounded-br-2xl rounded-tl-2xl text-orange-100 px-3 sm:px-4 md:px-8">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 h-14 sm:h-16 md:h-20 min-w-0">
           <div className="flex items-center shrink-0">
-            <img src="/logo.png" alt="logo" className="h-8 md:h-10 w-auto" />
-            <p className="text-xl md:text-2xl mx-1">verboX</p>
+            <img src="/logo.png" alt="logo" className="h-7 sm:h-8 md:h-10 w-auto" />
+            <p className="text-lg sm:text-xl md:text-2xl ml-1">verboX</p>
           </div>
 
           {/* Desktop links */}
@@ -85,12 +85,12 @@ export default function LoginClient({ docsUrl, aboutUrl }: LoginClientProps) {
           </ul>
           <div className="hidden md:block border border-white/80 h-12" />
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => switchMode(false)}
               className={
-                'border border-white/80 rounded-br-lg h-8 px-4 whitespace-nowrap mx-1 md:mx-2 text-sm md:text-base transition ' +
+                'border border-white/80 rounded-br-lg h-8 px-2.5 sm:px-4 whitespace-nowrap text-xs sm:text-sm md:text-base transition ' +
                 (!isLoginView ? 'bg-orange-100 text-black' : 'bg-black text-orange-100')
               }
             >
@@ -100,7 +100,7 @@ export default function LoginClient({ docsUrl, aboutUrl }: LoginClientProps) {
               type="button"
               onClick={() => switchMode(true)}
               className={
-                'border border-white/80 rounded-bl-lg h-8 px-4 whitespace-nowrap mx-1 md:mx-2 text-sm md:text-base transition ' +
+                'border border-white/80 rounded-bl-lg h-8 px-2.5 sm:px-4 whitespace-nowrap text-xs sm:text-sm md:text-base transition ' +
                 (isLoginView ? 'bg-orange-100 text-black' : 'bg-black text-orange-100')
               }
             >
@@ -112,16 +112,16 @@ export default function LoginClient({ docsUrl, aboutUrl }: LoginClientProps) {
               aria-label="Menu"
               aria-expanded={mobileMenuOpen}
               onClick={() => setMobileMenuOpen((o) => !o)}
-              className="md:hidden ml-1 h-8 w-8 border border-white/80 rounded text-lg leading-none"
+              className="md:hidden h-8 w-8 shrink-0 flex items-center justify-center border border-white/80 rounded text-base leading-none"
             >
-              ☰
+              {mobileMenuOpen ? '✕' : '☰'}
             </button>
           </div>
         </div>
 
         {/* Mobile links */}
         {mobileMenuOpen && (
-          <ul className="md:hidden absolute top-full left-0 w-full rounded-b-2xl border-b border-white/80 bg-black/90 backdrop-blur flex flex-col gap-3 py-3 text-center">
+          <ul className="md:hidden absolute top-full left-0 right-0 mt-1 rounded-br-2xl rounded-tl-2xl border border-white/80 bg-black/95 backdrop-blur flex flex-col gap-3 py-3 text-center">
             <li>
               <a href={docsUrl} target="_blank" rel="noopener noreferrer" className="block hover:underline">
                 Docs
