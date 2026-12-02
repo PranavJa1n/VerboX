@@ -10,12 +10,11 @@ pip install verbox
 
 ## Quickstart
 
-Set your API key and backend URL in `.env` (or environment variables):
+Add your verboX project name and API key to your `.env` file:
 
 ```env
+PROJECT_NAME="pixos"
 VERBOX_KEY="vbx_live_..."
-VERBOX_BACKEND_URL="https://verbox-backend.blackpond-d6fc90cf.eastus.azurecontainerapps.io/api/v1"
-VERBOX_FAIL_OPEN="true"
 ```
 
 Decorate your agent tools with `@guard` and `@trace`:
@@ -34,4 +33,4 @@ def scale_asg_tool(asg_name: str, new_capacity: int):
 complete_trace(trace_id)
 ```
 
-You can also pass `api_key="vbx_live_..."` explicitly to `@guard`, `@trace`, or `complete_trace`.
+You can also pass `api_key="vbx_live_..."` or `project="pixos"` explicitly to `@guard`, `@trace`, or `complete_trace`.

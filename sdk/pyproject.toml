@@ -1,6 +1,6 @@
 [project]
 name = "verbox"
-version = "0.1.0"
+version = "0.2.0"
 description = "Behavioral governance, policy-as-code guardrails, and telemetry SDK for autonomous AI agents."
 readme = "README.md"
 license = "MIT"

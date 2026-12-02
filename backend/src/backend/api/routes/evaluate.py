@@ -7,7 +7,7 @@ from backend.policy.evaluator import evaluate
 from backend.policy.schema import PolicyRule
 from backend.api.dependencies import get_policy_rules
 from backend.auth.deps import get_user_by_api_key
-from backend.mongo_util.mongo_client import mongo_client
+from backend.mongo_util.mongo_client import mongo_client, normalize_project_name
 
 router = APIRouter()
 
@@ -16,6 +16,7 @@ dedup_cache = Cache()
 
 async def _log_guardrail_event(
     username: str,
+    project: str,
     request: EvaluationRequest,
     decision: str,
     rule: str,
@@ -30,6 +31,7 @@ async def _log_guardrail_event(
             "trace_id": "tier1-guard" if decision == "blocked" else "tier1-cache",
             "span_id": None,
             "username": username,
+            "project": project,
             "agent_id": request.agent_id,
             "tool_name": request.tool_name,
             "arguments": request.arguments,
@@ -57,6 +59,8 @@ async def evaluate_tool_call(
     Tier 1 Gatekeeper: Evaluates deterministic policies and intercepts duplicate calls.
     """
     try:
+        project = await mongo_client.ensure_project(username, request.project)
+
         # GATE 1: Deterministic Policy Check (the YAML rules)
         policy_decision = evaluate(
             tool_name=request.tool_name,
@@ -68,6 +72,7 @@ async def evaluate_tool_call(
             reason = policy_decision.message or "Blocked by policy."
             await _log_guardrail_event(
                 username=username,
+                project=project,
                 request=request,
                 decision="blocked",
                 rule=policy_decision.matched_policy or "yaml_policy",
@@ -81,11 +86,12 @@ async def evaluate_tool_call(
             )
 
         # GATE 2: The Dedup / Cache Check
-        cached_data = await dedup_cache.async_orchestrator(request, username=username)
+        cached_data = await dedup_cache.async_orchestrator(request, username=username, project=project)
         if cached_data is not False:
             reason = "Redundant tool call intercepted by verboX shared cache."
             await _log_guardrail_event(
                 username=username,
+                project=project,
                 request=request,
                 decision="cached",
                 rule="redis_dedup_cache",

@@ -22,7 +22,7 @@ dependencies = [
     "pytest>=9.1.1",
     "python-dotenv>=1.2.3",
     "redis>=8.1.0",
-    "verbox>=0.1.0",
+    "verbox>=0.2.0",
 ]
 
 [build-system]

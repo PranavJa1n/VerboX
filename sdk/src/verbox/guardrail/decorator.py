@@ -7,19 +7,14 @@ class PolicyBlockedError(Exception):
     pass
 
 
-def guard(agent_id: str, api_key: str | None = None):
+def guard(agent_id: str, api_key: str | None = None, project: str | None = None):
     """
     Decorator for a tool function. Before the real tool runs, calls verboX's /evaluate endpoint:
       - "block"     -> raises PolicyBlockedError, real tool never runs.
       - "cache_hit" -> returns the cached result directly, real tool never runs.
       - "allow"     -> runs the real tool normally.
 
-    If `api_key` is omitted, reads `VERBOX_KEY` from the environment / `.env`.
-
-    Usage:
-        @guard(agent_id="remediation_engineer")
-        def my_tool(...):
-            ...
+    If `api_key` / `project` are omitted, reads `VERBOX_KEY` and `PROJECT_NAME` from `.env`.
     """
     def decorator(func):
         @functools.wraps(func)
@@ -32,6 +27,7 @@ def guard(agent_id: str, api_key: str | None = None):
                 tool_name=tool_name,
                 arguments=arguments,
                 api_key=api_key,
+                project=project,
             )
             action = decision.get("action")
 

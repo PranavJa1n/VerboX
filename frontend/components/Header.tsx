@@ -17,8 +17,12 @@ interface Props {
 }
 
 export default function Header({ active, onTabChange, onOpenDemo, onOpenApiKey }: Props) {
-  const { state, refresh, logout } = useDashboard();
+  const { state, refresh, selectProject, createProject, logout } = useDashboard();
   const [spinning, setSpinning] = useState(false);
+  const [showNewProj, setShowNewProj] = useState(false);
+  const [newProjName, setNewProjName] = useState('');
+  const [projErr, setProjErr] = useState('');
+  const [creatingProj, setCreatingProj] = useState(false);
 
   const handleRefresh = async () => {
     setSpinning(true);
@@ -26,19 +30,96 @@ export default function Header({ active, onTabChange, onOpenDemo, onOpenApiKey }
     setSpinning(false);
   };
 
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newProjName.trim();
+    if (!trimmed) return;
+    setCreatingProj(true);
+    setProjErr('');
+    const res = await createProject(trimmed);
+    setCreatingProj(false);
+    if (!res.ok) {
+      setProjErr(res.error || 'Could not create project');
+      return;
+    }
+    setNewProjName('');
+    setShowNewProj(false);
+  };
+
   const username = state.user?.username || state.reviewerDefault;
 
   return (
     <header className="sticky top-0 z-50 px-4 sm:px-6 lg:px-8 pt-4 pb-3 bg-cream/85 backdrop-blur">
       <div className="flex flex-wrap items-center justify-between gap-3 lg:flex-nowrap">
-        {/* Brand */}
-        <div className="bg-cream-surface rounded-full pl-1.5 pr-4 py-1.5 flex items-center gap-2.5">
-          <img
-            src="/logo.png"
-            alt="VerboX"
-            className="w-9 h-9 rounded-full object-contain bg-black p-1"
-          />
-          <span className="font-semibold text-[15px] tracking-tight text-charcoal">VerboX</span>
+        {/* Brand + Project Switcher */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="bg-cream-surface rounded-full pl-1.5 pr-4 py-1.5 flex items-center gap-2.5">
+            <img
+              src="/logo.png"
+              alt="VerboX"
+              className="w-9 h-9 rounded-full object-contain bg-black p-1"
+            />
+            <span className="font-semibold text-[15px] tracking-tight text-charcoal">VerboX</span>
+          </div>
+
+          <div className="relative flex items-center gap-1.5 bg-cream-surface rounded-full px-3 py-1.5 border border-cream-border">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-charcoal-muted">Project</span>
+            <select
+              aria-label="Select project"
+              value={state.selectedProject}
+              onChange={(e) => selectProject(e.target.value)}
+              className="bg-transparent text-[13px] font-semibold text-charcoal focus:outline-none cursor-pointer pr-1"
+            >
+              <option value="all">All Projects</option>
+              {state.projects.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                setProjErr('');
+                setShowNewProj((v) => !v);
+              }}
+              className="ml-1 w-6 h-6 rounded-full bg-cream-warm hover:bg-terracotta hover:text-white text-charcoal text-[14px] font-bold flex items-center justify-center transition-colors"
+              title="Create new project"
+              aria-label="Create new project"
+            >
+              +
+            </button>
+
+            {showNewProj && (
+              <form
+                onSubmit={handleCreateProject}
+                className="absolute left-0 top-full mt-2 w-72 rounded-2xl bg-cream-surface border border-cream-border shadow-lg p-3.5 z-50"
+              >
+                <p className="text-[12px] font-semibold text-charcoal mb-2">New Project</p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newProjName}
+                    onChange={(e) => setNewProjName(e.target.value)}
+                    placeholder="e.g. pixos, troy"
+                    className="flex-1 rounded-xl border border-cream-border bg-cream px-2.5 py-1.5 text-[12px] text-charcoal focus:outline-none focus:border-terracotta"
+                    autoFocus
+                  />
+                  <button
+                    type="submit"
+                    disabled={creatingProj || !newProjName.trim()}
+                    className="rounded-xl bg-terracotta hover:bg-terracotta-hover disabled:opacity-50 text-white px-3 py-1.5 text-[12px] font-semibold"
+                  >
+                    {creatingProj ? '...' : 'Add'}
+                  </button>
+                </div>
+                {projErr && <p className="text-[11px] text-terracotta mt-1.5">{projErr}</p>}
+                <p className="text-[11px] text-charcoal-muted mt-2">
+                  In your codebase <code>.env</code>: <code>PROJECT_NAME=&quot;{newProjName.trim().toLowerCase() || 'pixos'}&quot;</code>
+                </p>
+              </form>
+            )}
+          </div>
         </div>
 
         {/* Center navigation */}

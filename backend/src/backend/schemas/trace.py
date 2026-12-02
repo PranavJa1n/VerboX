@@ -23,6 +23,10 @@ class TraceSpan(BaseModel):
         ..., 
         description="The identifier of the agent executing the action (e.g., 'remediation_engineer')."
     )
+    project: str = Field(
+        default="default",
+        description="Project name for isolating telemetry & metrics."
+    )
 
     # OpenTelemetry (OTel) Semantic Fields
     # We use Pydantic aliases because Python variables cannot contain dots.

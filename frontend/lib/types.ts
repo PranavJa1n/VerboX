@@ -1,5 +1,10 @@
 export type TabId = 'overview' | 'policy' | 'swarm' | 'hitl';
 
+export interface ProjectItem {
+  name: string;
+  created_at?: string;
+}
+
 export interface UserProfile {
   username: string;
   email: string;

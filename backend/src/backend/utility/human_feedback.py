@@ -106,6 +106,7 @@ class HumanFeedbackLoop:
         agent_id: Optional[str] = None,
         limit: int = 100,
         username: Optional[str] = None,
+        project: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         if self.mongo and hasattr(self.mongo, "verdicts"):
             query: Dict[str, Any] = {}
@@ -113,6 +114,12 @@ class HumanFeedbackLoop:
                 query["username"] = username
             if flag_type:
                 query["flags.type"] = flag_type
+            if project and project.strip().lower() not in ("", "all"):
+                norm = project.strip().lower()
+                if norm == "default":
+                    query = {"$and": [query, {"$or": [{"project": "default"}, {"project": {"$exists": False}}]}]}
+                else:
+                    query["project"] = norm
             cursor = self.mongo.verdicts.find(query).limit(limit)
             items = await cursor.to_list(length=limit)
             items = [_strip_mongo_id(v) for v in items]

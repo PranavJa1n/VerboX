@@ -37,6 +37,9 @@ export async function GET(req: NextRequest) {
   const reviewerDefault = process.env.VERBOX_REVIEWER_NAME || 'reviewer';
   const token = req.cookies.get('verbox_token')?.value;
   const traceIdParam = req.nextUrl.searchParams.get('trace_id');
+  const projectParam = req.nextUrl.searchParams.get('project');
+  const hasProject = Boolean(projectParam && projectParam !== 'all');
+  const projSuffix = hasProject ? `project=${encodeURIComponent(projectParam!)}` : '';
 
   if (!token) {
     return NextResponse.json({
@@ -74,19 +77,25 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const topoUrl = traceIdParam
+    const appendProj = (base: string) => {
+      if (!projSuffix) return base;
+      return base.includes('?') ? `${base}&${projSuffix}` : `${base}?${projSuffix}`;
+    };
+
+    const topoBase = traceIdParam
       ? `${backendUrl}/metrics/topology?trace_id=${encodeURIComponent(traceIdParam)}`
       : `${backendUrl}/metrics/topology`;
 
-    const [meRes, statsRes, verdictsRes, trustRes, contradictionsRes, topoRes, reviewRes, agreementRes] = await Promise.allSettled([
+    const [meRes, projectsRes, statsRes, verdictsRes, trustRes, contradictionsRes, topoRes, reviewRes, agreementRes] = await Promise.allSettled([
       fetchJson(`${backendUrl}/auth/me`, token),
-      fetchJson(`${backendUrl}/metrics/stats`, token),
-      fetchJson(`${backendUrl}/metrics/verdicts?limit=50`, token),
-      fetchJson(`${backendUrl}/metrics/trust-scores`, token),
-      fetchJson(`${backendUrl}/metrics/contradictions?limit=50`, token),
-      fetchJson(topoUrl, token),
-      fetchJson(`${backendUrl}/feedback/review?limit=50`, token),
-      fetchJson(`${backendUrl}/feedback/metrics`, token),
+      fetchJson(`${backendUrl}/projects/`, token),
+      fetchJson(appendProj(`${backendUrl}/metrics/stats`), token),
+      fetchJson(appendProj(`${backendUrl}/metrics/verdicts?limit=50`), token),
+      fetchJson(appendProj(`${backendUrl}/metrics/trust-scores`), token),
+      fetchJson(appendProj(`${backendUrl}/metrics/contradictions?limit=50`), token),
+      fetchJson(appendProj(topoBase), token),
+      fetchJson(appendProj(`${backendUrl}/feedback/review?limit=50`), token),
+      fetchJson(appendProj(`${backendUrl}/feedback/metrics`), token),
     ]);
 
     if (
@@ -96,7 +105,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ authenticated: false, user: null }, { status: 401 });
     }
 
-    const anyFulfilled = [meRes, statsRes, verdictsRes, trustRes, contradictionsRes, topoRes, reviewRes, agreementRes].some(
+    const anyFulfilled = [meRes, projectsRes, statsRes, verdictsRes, trustRes, contradictionsRes, topoRes, reviewRes, agreementRes].some(
       (r) => r.status === 'fulfilled',
     );
 
@@ -118,6 +127,7 @@ export async function GET(req: NextRequest) {
     }
 
     const user = meRes.status === 'fulfilled' ? meRes.value : null;
+    const projects = projectsRes.status === 'fulfilled' ? projectsRes.value.items ?? [] : [];
     const stats =
       statsRes.status === 'fulfilled'
         ? statsRes.value
@@ -135,6 +145,7 @@ export async function GET(req: NextRequest) {
       pollIntervalMs,
       reviewerDefault,
       user,
+      projects,
       stats,
       verdicts,
       trustScores,

@@ -18,6 +18,10 @@ class EvaluationRequest(BaseModel):
         default="system_defaults", 
         description="The name of the YAML policy ruleset to evaluate this action against."
     )
+    project: str = Field(
+        default="default",
+        description="Project name for isolating telemetry & metrics."
+    )
 
 class EvaluationResponse(BaseModel):
     action: Literal["allow", "block", "cache_hit"] = Field(
@@ -28,7 +32,7 @@ class EvaluationResponse(BaseModel):
         ..., 
         description="The human-readable explanation for the decision, fed back to the agent's context."
     )
-    cached_result: Optional[Dict[str, Any]] = Field(
+    cached_result: Optional[Any] = Field(
         default=None, 
         description="The resolved tool payload if a duplicate intent was intercepted."
     )

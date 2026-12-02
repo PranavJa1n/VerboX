@@ -14,11 +14,16 @@ class RedisClient:
     def get(self, key):
         return self.conn.get(key)
         
-    def increment_duplicate_counter(self, username: str = "default"):
+    def increment_duplicate_counter(self, username: str = "default", project: str = "default"):
         # Atomically increments the dashboard counter without locking
-        # Key format: {username}:verbox:stats:duplicates_prevented
-        return self.conn.incr(f"{username}:verbox:stats:duplicates_prevented")
+        # Key format: {username}:{project}:verbox:stats:duplicates_prevented
+        return self.conn.incr(f"{username}:{project}:verbox:stats:duplicates_prevented")
 
-    def get_duplicate_counter(self, username: str = "default") -> int:
-        val = self.conn.get(f"{username}:verbox:stats:duplicates_prevented")
-        return int(val or 0)
+    def get_duplicate_counter(self, username: str = "default", project: str | None = None) -> int:
+        if project and project.strip().lower() != "all":
+            val = self.conn.get(f"{username}:{project.strip().lower()}:verbox:stats:duplicates_prevented")
+            return int(val or 0)
+        total = int(self.conn.get(f"{username}:verbox:stats:duplicates_prevented") or 0)
+        for key in self.conn.scan_iter(match=f"{username}:*:verbox:stats:duplicates_prevented"):
+            total += int(self.conn.get(key) or 0)
+        return total

@@ -34,6 +34,7 @@ async def get_review_feed(
     flag_type: Optional[str] = Query(default=None),
     agent_id: Optional[str] = Query(default=None),
     limit: int = Query(default=100, le=500),
+    project: Optional[str] = Query(default=None),
     user: dict = Depends(get_current_user),
 ):
     """
@@ -46,6 +47,7 @@ async def get_review_feed(
             agent_id=agent_id,
             limit=limit,
             username=user["username"],
+            project=project,
         )
         verdict_ids = [v["verdict_id"] for v in items if v.get("verdict_id")]
         if verdict_ids:
@@ -97,7 +99,10 @@ async def get_verdict_context(verdict_id: str, user: dict = Depends(get_current_
 
 
 @router.get("/metrics", response_model=AgreementMetricsResponse)
-async def get_agreement_metrics(user: dict = Depends(get_current_user)):
+async def get_agreement_metrics(
+    project: Optional[str] = Query(default=None),
+    user: dict = Depends(get_current_user),
+):
     """
     Judge-vs-human agreement rate, broken down by prompt_version -- the
     trend line showing whether the judge is improving over iterations.
@@ -109,9 +114,18 @@ async def get_agreement_metrics(user: dict = Depends(get_current_user)):
         verdict_ids = list({l["verdict_id"] for l in labels})
         verdicts_map: Dict[str, Any] = {}
         if verdict_ids:
-            cursor = mongo_client.verdicts.find({"username": username, "verdict_id": {"$in": verdict_ids}})
+            v_query: Dict[str, Any] = {"username": username, "verdict_id": {"$in": verdict_ids}}
+            if project and project.strip().lower() not in ("", "all"):
+                norm = project.strip().lower()
+                if norm == "default":
+                    v_query = {"$and": [v_query, {"$or": [{"project": "default"}, {"project": {"$exists": False}}]}]}
+                else:
+                    v_query["project"] = norm
+            cursor = mongo_client.verdicts.find(v_query)
             docs = await cursor.to_list(length=None)
             verdicts_map = {d["verdict_id"]: d for d in docs}
+            if project and project.strip().lower() not in ("", "all"):
+                labels = [l for l in labels if l["verdict_id"] in verdicts_map]
 
         metrics = feedback_loop.calculate_agreement_metrics(labels, verdicts_map)
         return AgreementMetricsResponse(**metrics)

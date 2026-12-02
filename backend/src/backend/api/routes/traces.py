@@ -1,8 +1,9 @@
 import asyncio
 from dataclasses import asdict
-from fastapi import APIRouter, BackgroundTasks, Depends, status
+from typing import Optional
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 from backend.schemas.trace import TraceSpan, TraceIngestionResponse
-from backend.mongo_util.mongo_client import mongo_client
+from backend.mongo_util.mongo_client import mongo_client, normalize_project_name
 from backend.judge.judge import evaluate
 from backend.dedup.cache import Cache
 from backend.schemas.evaluate import EvaluationRequest
@@ -23,20 +24,23 @@ async def process_and_store_trace(span: TraceSpan, username: str):
     If it crashes, it drops the trace, but the agent's workflow is never interrupted.
     """
     try:
-        if span.tool_result:
+        project = await mongo_client.ensure_project(username, span.project)
+        if span.tool_result is not None:
             mock_request = EvaluationRequest(
                         agent_id=span.agent_id,
                         tool_name=span.tool_name,
                         arguments=span.tool_arguments,
-                        policy="system_defaults"
+                        policy="system_defaults",
+                        project=project,
                 )
-            dedup_cache.save_result(mock_request, span.tool_result, username=username)
+            dedup_cache.save_result(mock_request, span.tool_result, username=username, project=project)
         
         # Convert the Pydantic model to a dict, using the OTel alias names
         span_data = span.model_dump(by_alias=True)
         span_data["username"] = username
+        span_data["project"] = project
         await mongo_client.save_span(span_data)
-        print(f"Background: Successfully saved span {span.span_id} for trace {span.trace_id} (user={username})")
+        print(f"Background: Successfully saved span {span.span_id} for trace {span.trace_id} (user={username}, project={project})")
         
         # now trigger the tier 2 LLM judge.
         step = {
@@ -50,6 +54,7 @@ async def process_and_store_trace(span: TraceSpan, username: str):
 
         verdict_data = verdict.model_dump()
         verdict_data["username"] = username
+        verdict_data["project"] = project
         await mongo_client.save_verdict(verdict_data)
         
         print(f"Background: Verdict stored for span {span.span_id} ({len(verdict.flags)} flags)")
@@ -80,12 +85,15 @@ async def ingest_trace(
         message="Span buffered for asynchronous processing."
     )
 
-async def run_batch_deep_pass(trace_id: str, username: str):
+async def run_batch_deep_pass(trace_id: str, username: str, project: Optional[str] = None):
     """Runs when the swarm finishes a task (The Batch Deep Pass)."""
     try:
         print(f"\n🧠 [Module 2] Starting Batch Deep Pass for Swarm Trace: {trace_id} (user={username})")
         
         all_spans = await mongo_client.get_spans_by_trace(trace_id, username=username)
+        resolved_project = normalize_project_name(
+            project or (all_spans[0].get("project") if all_spans else "default")
+        )
         
         swarm_claims = []
         for span in all_spans:
@@ -133,6 +141,7 @@ async def run_batch_deep_pass(trace_id: str, username: str):
 
             verdict_data = verdict.model_dump()
             verdict_data["username"] = username
+            verdict_data["project"] = resolved_project
             await mongo_client.save_verdict(verdict_data)
             print(f"💾 [Module 2] Contradiction Verdict saved to Cosmos DB.")
         else:
@@ -145,8 +154,9 @@ async def run_batch_deep_pass(trace_id: str, username: str):
 async def complete_trace(
     trace_id: str,
     background_tasks: BackgroundTasks,
+    project: Optional[str] = Query(default=None),
     username: str = Depends(get_user_by_api_key),
 ):
     """Endpoint called by the SDK when the LangGraph thread finishes."""
-    background_tasks.add_task(run_batch_deep_pass, trace_id, username)
+    background_tasks.add_task(run_batch_deep_pass, trace_id, username, project)
     return {"message": "Batch deep pass initiated for swarm trace."}

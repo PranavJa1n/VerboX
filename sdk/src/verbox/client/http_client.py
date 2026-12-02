@@ -9,7 +9,17 @@ def _resolve_api_key(api_key: str | None) -> str:
     return (api_key if api_key is not None else config.api_key).strip()
 
 
-def check_evaluation(agent_id: str, tool_name: str, arguments: dict, api_key: str | None = None) -> dict:
+def _resolve_project(project: str | None) -> str:
+    return (project if project is not None else config.project_name).strip() or "default"
+
+
+def check_evaluation(
+    agent_id: str,
+    tool_name: str,
+    arguments: dict,
+    api_key: str | None = None,
+    project: str | None = None,
+) -> dict:
     """
     Calls POST /evaluate with X-API-Key. Returns a dict with action/reason/cached_result.
     If API key is missing/invalid (401), logs a warning and allows the normal tool to run.
@@ -29,6 +39,7 @@ def check_evaluation(agent_id: str, tool_name: str, arguments: dict, api_key: st
         "tool_name": tool_name,
         "arguments": arguments,
         "policy": "system_defaults",
+        "project": _resolve_project(project),
     }
     headers = {"X-API-Key": resolved_key}
 
@@ -55,7 +66,7 @@ def check_evaluation(agent_id: str, tool_name: str, arguments: dict, api_key: st
         raise
 
 
-def send_trace(span: dict, api_key: str | None = None) -> dict | None:
+def send_trace(span: dict, api_key: str | None = None, project: str | None = None) -> dict | None:
     """
     Calls POST /traces with X-API-Key. Failures (including 401) are logged and swallowed.
     """
@@ -64,11 +75,12 @@ def send_trace(span: dict, api_key: str | None = None) -> dict | None:
         logger.warning("VerboX api_key is empty - trace dropped")
         return None
 
+    payload = {**span, "project": span.get("project") or _resolve_project(project)}
     url = f"{config.backend_base_url}/traces/"
     headers = {"X-API-Key": resolved_key}
 
     try:
-        response = requests.post(url=url, json=span, headers=headers, timeout=config.timeout_seconds)
+        response = requests.post(url=url, json=payload, headers=headers, timeout=config.timeout_seconds)
         if response.status_code == 401:
             logger.warning("VerboX API key unauthorized (401) - trace dropped")
             return None
@@ -80,7 +92,7 @@ def send_trace(span: dict, api_key: str | None = None) -> dict | None:
         return None
 
 
-def complete_trace(trace_id: str, api_key: str | None = None) -> dict | None:
+def complete_trace(trace_id: str, api_key: str | None = None, project: str | None = None) -> dict | None:
     """
     Calls POST /traces/{trace_id}/complete with X-API-Key, triggering Module 2 contradiction pass.
     """
@@ -91,9 +103,10 @@ def complete_trace(trace_id: str, api_key: str | None = None) -> dict | None:
 
     url = f"{config.backend_base_url}/traces/{trace_id}/complete"
     headers = {"X-API-Key": resolved_key}
+    params = {"project": _resolve_project(project)}
 
     try:
-        response = requests.post(url=url, headers=headers, timeout=config.timeout_seconds)
+        response = requests.post(url=url, headers=headers, params=params, timeout=config.timeout_seconds)
         if response.status_code == 401:
             logger.warning("VerboX API key unauthorized (401) - complete_trace skipped")
             return None

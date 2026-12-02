@@ -19,6 +19,7 @@ import type {
   FeedRow,
   FleetRow,
   HitlCard,
+  ProjectItem,
   StatKey,
   Stats,
   TopologyData,
@@ -28,6 +29,8 @@ import type {
 interface State {
   authenticated: boolean | null;
   user: UserProfile | null;
+  projects: ProjectItem[];
+  selectedProject: string;
   latestRawApiKey: string | null;
   online: boolean;
   stats: Stats;
@@ -74,6 +77,7 @@ interface RawReviewVerdict {
 interface DashboardApiResponse {
   authenticated?: boolean;
   user?: UserProfile | null;
+  projects?: ProjectItem[];
   online: boolean;
   pollIntervalMs?: number;
   reviewerDefault?: string;
@@ -89,6 +93,8 @@ interface DashboardApiResponse {
 type Action =
   | { type: 'sync'; payload: DashboardApiResponse }
   | { type: 'selectTrace'; traceId: string | null }
+  | { type: 'selectProject'; project: string }
+  | { type: 'addProject'; project: ProjectItem }
   | { type: 'setApiKey'; apiKey: string; prefix: string }
   | { type: 'bump'; key: StatKey; n: number }
   | { type: 'feed'; row: FeedRow }
@@ -103,6 +109,8 @@ const EMPTY_STATS: Stats = { blocks: 0, saved: 0, flags: 0, review: 0, pending: 
 const initialState: State = {
   authenticated: null,
   user: null,
+  projects: [],
+  selectedProject: 'all',
   latestRawApiKey: null,
   online: false,
   stats: EMPTY_STATS,
@@ -162,6 +170,7 @@ function reducer(state: State, action: Action): State {
         ...state,
         authenticated: p.authenticated ?? state.authenticated,
         user: p.user !== undefined ? p.user : state.user,
+        projects: p.projects !== undefined ? p.projects : state.projects,
         online: p.online,
         reviewerDefault: p.user?.username || p.reviewerDefault || state.reviewerDefault,
         stats: p.stats ?? EMPTY_STATS,
@@ -176,6 +185,17 @@ function reducer(state: State, action: Action): State {
     }
     case 'selectTrace':
       return { ...state, selectedTraceId: action.traceId };
+    case 'selectProject':
+      return { ...state, selectedProject: action.project, selectedTraceId: null };
+    case 'addProject': {
+      const exists = state.projects.some((p) => p.name === action.project.name);
+      return {
+        ...state,
+        projects: exists ? state.projects : [...state.projects, action.project],
+        selectedProject: action.project.name,
+        selectedTraceId: null,
+      };
+    }
     case 'setApiKey':
       return {
         ...state,
@@ -217,8 +237,10 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 interface DashboardContextValue extends DashboardActions {
   state: State;
   loading: boolean;
-  refresh(traceIdOverride?: string | null): Promise<void>;
+  refresh(traceIdOverride?: string | null, projectOverride?: string): Promise<void>;
   selectTrace(traceId: string): Promise<void>;
+  selectProject(project: string): Promise<void>;
+  createProject(name: string): Promise<{ ok: boolean; project?: ProjectItem; error?: string }>;
   generateApiKey(): Promise<{ ok: boolean; api_key?: string; error?: string }>;
   logout(): Promise<void>;
   label(id: string, label: string): void;
@@ -239,14 +261,17 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [pollMs, setPollMs] = useState(5000);
   const inFlight = useRef(false);
 
-  const refresh = useCallback(async (traceIdOverride?: string | null) => {
+  const refresh = useCallback(async (traceIdOverride?: string | null, projectOverride?: string) => {
     if (inFlight.current) return;
     inFlight.current = true;
     try {
       const targetTrace = traceIdOverride !== undefined ? traceIdOverride : state.selectedTraceId;
-      const url = targetTrace
-        ? `/api/verbox/dashboard?trace_id=${encodeURIComponent(targetTrace)}`
-        : '/api/verbox/dashboard';
+      const targetProject = projectOverride !== undefined ? projectOverride : state.selectedProject;
+      const params = new URLSearchParams();
+      if (targetTrace) params.set('trace_id', targetTrace);
+      if (targetProject && targetProject !== 'all') params.set('project', targetProject);
+      const qs = params.toString();
+      const url = qs ? `/api/verbox/dashboard?${qs}` : '/api/verbox/dashboard';
       const res = await fetch(url, { cache: 'no-store' });
       const data: DashboardApiResponse = await res.json();
       if (res.status === 401 || data.authenticated === false) {
@@ -275,12 +300,43 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       inFlight.current = false;
       setLoading(false);
     }
-  }, [router, state.selectedTraceId]);
+  }, [router, state.selectedProject, state.selectedTraceId]);
 
   const selectTrace = useCallback(
     async (traceId: string) => {
       dispatch({ type: 'selectTrace', traceId });
       await refresh(traceId);
+    },
+    [refresh],
+  );
+
+  const selectProject = useCallback(
+    async (project: string) => {
+      dispatch({ type: 'selectProject', project });
+      await refresh(null, project);
+    },
+    [refresh],
+  );
+
+  const createProject = useCallback(
+    async (name: string): Promise<{ ok: boolean; project?: ProjectItem; error?: string }> => {
+      try {
+        const res = await fetch('/api/verbox/projects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, error: data.detail || 'Failed to create project' };
+        }
+        const project: ProjectItem = { name: data.name, created_at: data.created_at };
+        dispatch({ type: 'addProject', project });
+        await refresh(null, project.name);
+        return { ok: true, project };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+      }
     },
     [refresh],
   );
@@ -364,8 +420,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ state, loading, refresh, selectTrace, generateApiKey, logout, submitLabel, ...actions }),
-    [state, loading, refresh, selectTrace, generateApiKey, logout, submitLabel, actions],
+    () => ({ state, loading, refresh, selectTrace, selectProject, createProject, generateApiKey, logout, submitLabel, ...actions }),
+    [state, loading, refresh, selectTrace, selectProject, createProject, generateApiKey, logout, submitLabel, actions],
   );
 
   return <DashboardContext.Provider value={value}>{children}</DashboardContext.Provider>;

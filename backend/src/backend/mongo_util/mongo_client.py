@@ -1,9 +1,18 @@
 import asyncio
 import os
+import re
+from datetime import datetime, timezone
 from pymongo import AsyncMongoClient
 from backend.core.config import load_central_env
 
 load_central_env()
+
+
+def normalize_project_name(project: str | None) -> str:
+    raw = (project or "default").strip().lower()
+    cleaned = re.sub(r"[^a-z0-9_-]+", "-", raw).strip("-")
+    return cleaned or "default"
+
 
 class MongoClient:
     def __init__(self):
@@ -19,6 +28,16 @@ class MongoClient:
         self.traces = self.db["traces"]
         self.verdicts = self.db["verdicts"]
         self.users = self.db["users"]
+        self.projects = self.db["projects"]
+
+    async def ensure_project(self, username: str, project: str | None) -> str:
+        name = normalize_project_name(project)
+        await self.projects.update_one(
+            {"username": username, "name": name},
+            {"$setOnInsert": {"username": username, "name": name, "created_at": datetime.now(timezone.utc)}},
+            upsert=True,
+        )
+        return name
 
     async def close(self) -> None:
         await self.client.close()

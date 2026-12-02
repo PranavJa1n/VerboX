@@ -1,11 +1,20 @@
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from backend.auth.deps import get_current_user
-from backend.mongo_util.mongo_client import mongo_client
+from backend.mongo_util.mongo_client import mongo_client, normalize_project_name
 from backend.dedup.redis_client import RedisClient
 
 router = APIRouter()
 redis = RedisClient()
+
+
+def _with_project_filter(query: dict, project: Optional[str]) -> dict:
+    if not project or project.strip().lower() in ("", "all"):
+        return query
+    norm = normalize_project_name(project)
+    if norm == "default":
+        return {"$and": [query, {"$or": [{"project": "default"}, {"project": {"$exists": False}}]}]}
+    return {**query, "project": norm}
 
 FLAG_TO_DECISION = {
     "policy_violation": "blocked",
@@ -17,17 +26,24 @@ FLAG_TO_DECISION = {
 
 
 @router.get("/stats")
-async def get_stats(user: dict = Depends(get_current_user)):
+async def get_stats(
+    project: Optional[str] = Query(default=None),
+    user: dict = Depends(get_current_user),
+):
     try:
         username = user["username"]
-        all_verdicts = await mongo_client.verdicts.find({"username": username}).to_list(length=None)
+        all_verdicts = await mongo_client.verdicts.find(
+            _with_project_filter({"username": username}, project)
+        ).to_list(length=None)
 
         blocks = sum(1 for v in all_verdicts if v.get("flags"))
         total_flags = sum(len(v.get("flags", [])) for v in all_verdicts)
 
+        verdict_ids = {v.get("verdict_id") for v in all_verdicts if v.get("verdict_id")}
         labeled_ids = set()
         async for label in mongo_client.db["human_labels"].find({"username": username}, {"verdict_id": 1}):
-            labeled_ids.add(label["verdict_id"])
+            if label["verdict_id"] in verdict_ids:
+                labeled_ids.add(label["verdict_id"])
 
         review = sum(
             1 for v in all_verdicts
@@ -36,7 +52,7 @@ async def get_stats(user: dict = Depends(get_current_user)):
             and v.get("verdict_id") not in labeled_ids
         )
 
-        saved = redis.get_duplicate_counter(username=username)
+        saved = redis.get_duplicate_counter(username=username, project=project)
 
         return {
             "blocks": blocks,
@@ -54,6 +70,7 @@ async def get_verdicts(
     limit: int = 50,
     severity_min: float = 0.0,
     flag_type: Optional[str] = None,
+    project: Optional[str] = Query(default=None),
     user: dict = Depends(get_current_user),
 ):
     try:
@@ -64,6 +81,7 @@ async def get_verdicts(
         }
         if flag_type:
             query["flags.type"] = flag_type
+        query = _with_project_filter(query, project)
 
         verdicts = await mongo_client.verdicts.find(query).sort("evaluated_at", -1).to_list(length=None)
 
@@ -152,11 +170,14 @@ async def get_verdicts(
 
 
 @router.get("/trust-scores")
-async def get_trust_scores(user: dict = Depends(get_current_user)):
+async def get_trust_scores(
+    project: Optional[str] = Query(default=None),
+    user: dict = Depends(get_current_user),
+):
     try:
         username = user["username"]
         step_verdicts = await mongo_client.verdicts.find(
-            {"username": username, "verdict_type": "step"}
+            _with_project_filter({"username": username, "verdict_type": "step"}, project)
         ).to_list(length=None)
 
         span_ids = [v["span_id"] for v in step_verdicts if v.get("span_id")]
@@ -197,11 +218,15 @@ async def get_trust_scores(user: dict = Depends(get_current_user)):
 
 
 @router.get("/contradictions")
-async def get_contradictions(limit: int = 50, user: dict = Depends(get_current_user)):
+async def get_contradictions(
+    limit: int = 50,
+    project: Optional[str] = Query(default=None),
+    user: dict = Depends(get_current_user),
+):
     try:
         username = user["username"]
         verdicts = await mongo_client.verdicts.find(
-            {"username": username, "verdict_type": "contradiction"}
+            _with_project_filter({"username": username, "verdict_type": "contradiction"}, project)
         ).sort("evaluated_at", -1).limit(limit).to_list(length=limit)
 
         trace_ids = list({v.get("trace_id") for v in verdicts if v.get("trace_id")})
@@ -249,11 +274,15 @@ async def get_contradictions(limit: int = 50, user: dict = Depends(get_current_u
 
 
 @router.get("/topology")
-async def get_topology(trace_id: Optional[str] = None, user: dict = Depends(get_current_user)):
+async def get_topology(
+    trace_id: Optional[str] = None,
+    project: Optional[str] = Query(default=None),
+    user: dict = Depends(get_current_user),
+):
     try:
         username = user["username"]
         recent_spans = await mongo_client.traces.find(
-            {"username": username},
+            _with_project_filter({"username": username}, project),
             {"trace_id": 1, "start_time": 1},
         ).sort("start_time", -1).limit(200).to_list(length=200)
 
