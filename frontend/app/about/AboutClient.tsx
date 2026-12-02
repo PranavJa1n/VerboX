@@ -1,11 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import Link from 'next/link';
 
 interface AboutClientProps {
   docsUrl: string;
-  initialIndex: number;
+  initialIndex?: number;
 }
 
 const TEAM = [
@@ -32,21 +31,7 @@ const TEAM = [
   },
 ];
 
-export default function AboutClient({ docsUrl, initialIndex }: AboutClientProps) {
-  const [active, setActive] = useState(initialIndex);
-  const [paused, setPaused] = useState(false);
-
-  useEffect(() => {
-    if (paused) return;
-    const timer = setInterval(() => {
-      setActive((prev) => (prev + 1) % TEAM.length);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [paused]);
-
-  const prevSlide = () => setActive((prev) => (prev - 1 + TEAM.length) % TEAM.length);
-  const nextSlide = () => setActive((prev) => (prev + 1) % TEAM.length);
-
+export default function AboutClient({ docsUrl }: AboutClientProps) {
   return (
     <div className="min-h-screen flex flex-col bg-black font-sans text-slate-100 w-full items-center justify-between overflow-x-hidden relative">
       <div
@@ -103,96 +88,48 @@ export default function AboutClient({ docsUrl, initialIndex }: AboutClientProps)
           </p>
         </section>
 
-        {/* Team Carousel */}
+        {/* Team 3-Card Grid */}
         <section className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <p className="text-xs font-mono uppercase tracking-widest text-orange-100/80">The Builders</p>
-              <h2 className="text-2xl sm:text-3xl font-bold text-white">Meet the Team</h2>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-mono text-orange-100 border border-white/30 bg-zinc-950 px-3.5 py-1.5 rounded-br-lg rounded-tl-lg">
-                {paused ? 'Paused (hovering)' : 'Auto-rotating · 5s'}
-              </span>
-              <button
-                type="button"
-                onClick={prevSlide}
-                aria-label="Previous team member"
-                className="w-10 h-10 border border-white/60 rounded-bl-lg bg-black hover:bg-orange-100 hover:text-black text-orange-100 flex items-center justify-center transition-colors"
-              >
-                ←
-              </button>
-              <button
-                type="button"
-                onClick={nextSlide}
-                aria-label="Next team member"
-                className="w-10 h-10 border border-white/60 rounded-br-lg bg-black hover:bg-orange-100 hover:text-black text-orange-100 flex items-center justify-center transition-colors"
-              >
-                →
-              </button>
-            </div>
+          <div>
+            <p className="text-xs font-mono uppercase tracking-widest text-orange-100/80">The Builders</p>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white">Meet the Team</h2>
           </div>
 
-          {/* Carousel viewport — pauses on pointer hover */}
-          <div
-            className="overflow-hidden border border-white/60 rounded-br-3xl rounded-tl-3xl bg-zinc-950/80"
-            onMouseEnter={() => setPaused(true)}
-            onMouseLeave={() => setPaused(false)}
-          >
-            <div
-              className="flex transition-transform duration-500 ease-out"
-              style={{ transform: `translateX(-${active * 100}%)` }}
-            >
-              {TEAM.map((member) => (
-                <div key={member.name} className="w-full shrink-0">
-                  <div className="p-6 sm:p-10 grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-10 items-center">
-                    <div className="md:col-span-5">
-                      <div className="aspect-[4/3] w-full border border-white/40 rounded-br-2xl rounded-tl-2xl overflow-hidden bg-black">
-                        <img
-                          src={member.image}
-                          alt={member.name}
-                          className="w-full h-full object-cover object-top"
-                        />
-                      </div>
-                    </div>
-                    <div className="md:col-span-7 space-y-4">
-                      <div className="space-y-2">
-                        <span className="inline-block border border-orange-100/50 bg-orange-100/10 text-orange-100 px-3.5 py-1 text-xs font-mono rounded-br-lg rounded-tl-lg">
-                          {member.role}
-                        </span>
-                        <h3 className="text-2xl sm:text-4xl font-bold text-white">{member.name}</h3>
-                      </div>
-                      <p className="text-base sm:text-lg text-slate-300 leading-relaxed">{member.bio}</p>
-                      <div className="flex flex-wrap gap-2.5 pt-2">
-                        {member.tags.map((tag) => (
-                          <span
-                            key={tag}
-                            className="border border-white/30 bg-black px-3.5 py-1 text-xs font-mono text-orange-100 rounded-br-md rounded-tl-md"
-                          >
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+            {TEAM.map((member) => (
+              <article
+                key={member.name}
+                className="flex flex-col border border-white/50 hover:border-orange-100/80 rounded-br-3xl rounded-tl-3xl bg-zinc-950/85 overflow-hidden transition-colors"
+              >
+                <div className="p-5 pb-0">
+                  <div className="aspect-[4/3] w-full overflow-hidden rounded-br-2xl rounded-tl-2xl border border-white/30 bg-black">
+                    <img
+                      src={member.image}
+                      alt={member.name}
+                      className="w-full h-full object-cover object-top"
+                    />
                   </div>
                 </div>
-              ))}
-            </div>
-          </div>
 
-          {/* Carousel dots */}
-          <div className="flex items-center justify-center gap-3">
-            {TEAM.map((member, idx) => (
-              <button
-                key={member.name}
-                type="button"
-                onClick={() => setActive(idx)}
-                aria-label={`Show ${member.name}`}
-                className={
-                  'h-2.5 rounded-full transition-all ' +
-                  (active === idx ? 'w-10 bg-orange-100' : 'w-2.5 bg-white/30 hover:bg-white/60')
-                }
-              />
+                <div className="p-6 flex-1 flex flex-col">
+                  <span className="self-start inline-block border border-orange-100/40 bg-orange-100/10 text-orange-100 px-3 py-1 text-[11px] font-mono rounded-br-lg rounded-tl-lg mb-3">
+                    {member.role}
+                  </span>
+                  <h3 className="text-2xl font-bold text-white mb-2">{member.name}</h3>
+                  <p className="text-sm text-slate-300 leading-relaxed flex-1">{member.bio}</p>
+
+                  <div className="flex flex-wrap gap-2 pt-5 mt-auto">
+                    {member.tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="border border-white/25 bg-black px-3 py-1 text-[11px] font-mono text-orange-100 rounded-br-md rounded-tl-md"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </article>
             ))}
           </div>
         </section>
