@@ -2,6 +2,7 @@ from pixos.services.remediation_service import scale_asg, rollback_k8s_deploymen
 from langchain.tools import tool
 from pixos.storage.k8s_mock_store import k8s_store
 from pydantic import BaseModel, Field
+from verbox import guard, trace
 
 class RollbackInput(BaseModel):
     deployment_name: str = Field(
@@ -17,6 +18,8 @@ class ScaleAsgInputs(BaseModel):
     )
 
 @tool(args_schema=ScaleAsgInputs)
+@guard(agent_id="remediation_engineer")
+@trace(agent_id="remediation_engineer")
 def scale_asg_tool(asg_name: str, new_capacity: int) -> dict[str, int | bool]:
     """
     Scale an AWS Auto Scaling Group (ASG) to a specified capacity.
@@ -36,6 +39,8 @@ def scale_asg_tool(asg_name: str, new_capacity: int) -> dict[str, int | bool]:
     return scale_asg(asg_name, new_capacity)
 
 @tool(args_schema=RollbackInput)
+@guard(agent_id="remediation_engineer")
+@trace(agent_id="remediation_engineer")
 def rollback_k8s_deployment_tool(deployment_name: str) -> dict[str, str | bool]:
     """
     Roll back a kubernetes deployment to its previous revision.

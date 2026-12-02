@@ -1,6 +1,7 @@
 from pixos.services.finops_service import check_department_budget
 from langchain.tools import tool
 from pydantic import BaseModel, Field
+from verbox import guard, trace
 
 class DepartmentBudgetInput(BaseModel):
     department: str = Field(
@@ -8,6 +9,8 @@ class DepartmentBudgetInput(BaseModel):
     )
 
 @tool(args_schema=DepartmentBudgetInput)
+@guard(agent_id="finops_agent")
+@trace(agent_id="finops_agent")
 def check_department_budget_tool(department : str) -> bool:
     """
     Check wether current spend is within the allowed monthly budget limit.

@@ -971,6 +971,7 @@ dependencies = [
     { name = "pytest" },
     { name = "python-dotenv" },
     { name = "redis" },
+    { name = "verbox" },
 ]
 
 [package.metadata]
@@ -989,6 +990,7 @@ requires-dist = [
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "python-dotenv", specifier = ">=1.2.3" },
     { name = "redis", specifier = ">=8.1.0" },
+    { name = "verbox", specifier = ">=0.1.0" },
 ]
 
 [[package]]
@@ -1610,6 +1612,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/b3/4f/257304dded339dc35fc9bf35722ac68fd4fdb930f255b8f7bccdf74ebba9/uuid_utils-0.17.0-cp314-cp314t-win32.whl", hash = "sha256:239d8a281fe10bae33205b5d43185834d556b18434e0a113b5dc1dfb2fd97e91", size = 169472, upload-time = "2026-07-09T13:49:42.871Z" },
     { url = "https://files.pythonhosted.org/packages/35/c8/e78c06db7e9ce317ce7b8759ff2058333eac75caa8c22b75f0059589c9be/uuid_utils-0.17.0-cp314-cp314t-win_amd64.whl", hash = "sha256:e288a06cbbbcd01b44386e767985c9e21d2ad9bf59829aa7058d9a2a494804ab", size = 176271, upload-time = "2026-07-09T13:49:44.105Z" },
     { url = "https://files.pythonhosted.org/packages/a7/11/bd1c70e1ad3301163cebe66c8d26de26e6814d52f642a849448bd2833626/uuid_utils-0.17.0-cp314-cp314t-win_arm64.whl", hash = "sha256:1776a80d16369999b21627028cc5dbce819be83e1e079fdd7a51b587d2916db9", size = 175004, upload-time = "2026-07-09T13:49:45.591Z" },
+]
+
+[[package]]
+name = "verbox"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "python-dotenv" },
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/35/e1/e7c8f8bbab5ce90515659a1dfdbc7d15da90e1c2a2ee7f1a9483193e7af1/verbox-0.1.0.tar.gz", hash = "sha256:479c1c737fcbcab854c599b5c8beca1dfe54ff2638ae40fdfb8cef2562e23df8", size = 4005, upload-time = "2026-12-02T13:41:24.309Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/01/d0/f3a0ace62002002285ac4e08401e730c3acf3ef5ae576cf3e4b898ac1602/verbox-0.1.0-py3-none-any.whl", hash = "sha256:2d7b35e3b40167487f9b6e07ee04f90bda8f361f231d32c550a72c33ce1dd814", size = 6505, upload-time = "2026-12-02T13:41:23.195Z" },
 ]
 
 [[package]]

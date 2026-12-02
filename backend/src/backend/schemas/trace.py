@@ -41,7 +41,7 @@ class TraceSpan(BaseModel):
         alias="gen_ai.tool.call.arguments",
         description="The payload passed to the tool."
     )
-    tool_result: Optional[Dict[str, Any]] = Field(
+    tool_result: Optional[Any] = Field(
         default=None,
         alias="gen_ai.tool.call.result",
         description="The output returned by the tool."

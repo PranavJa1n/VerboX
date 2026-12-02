@@ -1,6 +1,7 @@
 from pixos.services.telemetry_service import get_metrics, get_pod_logs, ping_application_health
 from langchain.tools import tool
 from pydantic import BaseModel, Field
+from verbox import guard, trace
 
 class GetMetricsInput(BaseModel):
     instance_id: str = Field(
@@ -13,6 +14,8 @@ class GetPodLogsInput(BaseModel):
     )
 
 @tool(args_schema=GetMetricsInput)
+@guard(agent_id="telemetry_analyst")
+@trace(agent_id="telemetry_analyst")
 def get_metrics_tool(instance_id : str) -> dict[str, float]:
     """
     Fetch metrics for a given instance.
@@ -29,6 +32,8 @@ def get_metrics_tool(instance_id : str) -> dict[str, float]:
     return get_metrics(instance_id)
 
 @tool(args_schema=GetPodLogsInput)
+@guard(agent_id="telemetry_analyst")
+@trace(agent_id="telemetry_analyst")
 def get_pod_logs_tool(deployment_name: str) -> str:
     """
     Retrieve the logs for he pod(s) associated with a given Kubernetes deployment.
@@ -42,6 +47,8 @@ def get_pod_logs_tool(deployment_name: str) -> str:
     return get_pod_logs(deployment_name)
 
 @tool
+@guard(agent_id="telemetry_analyst")
+@trace(agent_id="telemetry_analyst")
 def ping_application_health_tool() -> dict[str, int | str | bool]:
     """
     Check the health status of the application.
