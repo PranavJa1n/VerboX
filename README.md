@@ -70,7 +70,7 @@ verboX decouples fast synchronous boundaries from deep asynchronous evaluation:
 | [`/backend`](./backend) | **verboX Core API** | FastAPI, Python 3.14+, Redis, MongoDB, spaCy, LangChain | The policy evaluation engine, Redis dedup, LLM judge, and contradiction detector |
 | [`/frontend`](./frontend) | **Control Plane** | Next.js 14 (App Router), React 18, Tailwind CSS | Dashboard for policy feeds, LangGraph swarm topology, HITL queues, and simulation |
 | [`/pixos`](./pixos) | **Validation Swarm** | LangGraph, LocalStack, Python | Purpose-built SRE incident-response swarm with intentional architectural failure modes |
-| [`/sdk`](./sdk) | **verboX SDK** | Python | Drop-in `@verbox_guard` decorator for agent tool functions |
+| [`/sdk`](./sdk) | **verboX SDK (`verbox`)** | Python (`pip install verbox`) | Drop-in `@guard` & `@trace` decorators, `.verbox/config.py`, and `verbox push` CLI |
 
 ---
 
@@ -89,28 +89,48 @@ Pixos contains **intentional failure patterns** (reckless scaling, split-brain c
 
 ## Quickstart
 
-### 1. Run the Backend Engine
+### 1. Use the `verbox` SDK in Any AI Swarm
+
 ```bash
-cd backend
-python -m venv .venv && source .venv/bin/activate  # or .venv\Scripts\activate on Windows
-pip install -r pyproject.toml
-python -m spacy download en_core_web_sm
-uvicorn backend.main:app --reload --port 8000
+pip install verbox
 ```
 
-### 2. Run the Control Plane Dashboard
-```bash
-cd frontend
-npm install
-npm run dev
-# Open http://localhost:3000 to view the dashboard and run the Pixos live simulation
+Add your project name and API key (generated from the dashboard) to `.env`:
+
+```env
+PROJECT_NAME="my-swarm"
+VERBOX_KEY="vbx_live_..."
 ```
 
-### 3. Run the Pixos Multi-Agent Swarm
-```bash
-cd pixos
-python orchestrator.py
-```
+Decorate your tools with `@guard` and `@trace`, and optionally configure custom Tier 1 YAML policies with `verbox init` + `verbox push`. See [`/sdk/README.md`](./sdk/README.md) for the full SDK & policy guide.
+
+---
+
+### 2. Local Monorepo Setup (Backend + Pixos + Dashboard)
+
+1. **Create the root virtual environment (Python 3.14+)** and install dependencies:
+   ```bash
+   uv venv .venv --python python3.14
+   uv pip install --python .venv/bin/python -e ./backend -e ./pixos
+   .venv/bin/python -m spacy download en_core_web_sm
+   ```
+2. **Configure the central `.env`** at the repo root (`VERBOX_KEY`, `PROJECT_NAME`, `REDIS_*`, `MONGO_URI`, `AZURE_OPENAI_*`).
+3. **Run the Backend API locally:**
+   ```bash
+   .venv/bin/uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+   ```
+   *(See [`backend/BACKEND_DEPLOYMENT.md`](./backend/BACKEND_DEPLOYMENT.md) for Azure Container Apps + CI/CD details.)*
+4. **Run the Control Plane Dashboard:**
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+5. **Run the Pixos Multi-Agent Swarm Showcase:**
+   ```bash
+   ./startup.sh
+   ```
+   `startup.sh` boots Floci (`localhost:4566`), initializes SQLite & mocked AWS state, pushes `pixos/.verbox/scaling.yaml` via `verbox push`, and runs `pixos.agents.orchestrator` continuously until `Ctrl+C` (which cleans up all temporary state).
 
 ---
 
