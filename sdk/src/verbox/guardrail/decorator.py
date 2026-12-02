@@ -1,5 +1,5 @@
 import functools
-from sdk.client.http_client import check_evaluation
+from verbox.client.http_client import check_evaluation
 
 
 class PolicyBlockedError(Exception):
@@ -7,15 +7,17 @@ class PolicyBlockedError(Exception):
     pass
 
 
-def guard(agent_id: str, api_key: str):
+def guard(agent_id: str, api_key: str | None = None):
     """
     Decorator for a tool function. Before the real tool runs, calls verboX's /evaluate endpoint:
       - "block"     -> raises PolicyBlockedError, real tool never runs.
       - "cache_hit" -> returns the cached result directly, real tool never runs.
       - "allow"     -> runs the real tool normally.
 
+    If `api_key` is omitted, reads `VERBOX_KEY` from the environment / `.env`.
+
     Usage:
-        @guard(agent_id="remediation_engineer", api_key="vbx_live_...")
+        @guard(agent_id="remediation_engineer")
         def my_tool(...):
             ...
     """

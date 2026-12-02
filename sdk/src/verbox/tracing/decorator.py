@@ -1,18 +1,20 @@
 import functools
 import uuid
 from datetime import datetime, timezone
-from sdk.client.http_client import send_trace
-from sdk.core.context import get_trace_id
+from verbox.client.http_client import send_trace
+from verbox.core.context import get_trace_id
 
 
-def trace(agent_id: str, api_key: str):
+def trace(agent_id: str, api_key: str | None = None):
     """
     Decorator for a tool function. Runs the real function,
     then sends a span describing what happened to verboX's /traces endpoint.
     Never affects the wrapped function's return value or exceptions.
 
+    If `api_key` is omitted, reads `VERBOX_KEY` from the environment / `.env`.
+
     Usage:
-        @trace(agent_id="remediation_engineer", api_key="vbx_live_...")
+        @trace(agent_id="remediation_engineer")
         def my_tool(...):
             ...
     """

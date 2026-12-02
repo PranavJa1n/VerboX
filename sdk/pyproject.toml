@@ -1,17 +1,31 @@
 [project]
-name = "sdk"
+name = "verbox"
 version = "0.1.0"
-description = "Add your description here"
+description = "Behavioral governance, policy-as-code guardrails, and telemetry SDK for autonomous AI agents."
 readme = "README.md"
+license = "MIT"
 authors = [
-    { name = "akshat-gupta-111", email = "akshatguptamtr@gmail.com" }
+    { name = "Akshat Gupta", email = "akshatguptamtr@gmail.com" },
 ]
-requires-python = ">=3.12"
+keywords = ["ai-agents", "governance", "guardrails", "telemetry", "opentelemetry", "langgraph"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+requires-python = ">=3.11"
 dependencies = [
-    "httpx>=0.28.1",
-    "pyyaml>=6.0.3",
-    "requests>=2.34.2",
+    "python-dotenv>=1.0.0",
+    "requests>=2.31.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/PranavJa1n/VerboX"
+Repository = "https://github.com/PranavJa1n/VerboX"
 
 [build-system]
 requires = ["uv_build>=0.11.29,<0.12.0"]
