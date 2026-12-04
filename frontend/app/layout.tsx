@@ -14,6 +14,9 @@ export const metadata: Metadata = {
   title: 'VerboX — Policy-as-Code Engine for AI Agents',
   description:
     'Behavioral governance and policy engine for AI agents: evaluate, audit and intercept risky or redundant tool executions.',
+  verification: {
+    google: 'kRwiLCWFO7efOoqt0QZhZr3WlFVT1y7fnAK5tmc6t18',
+  },
 };
 
 // Runs before first paint so the saved theme never flashes.
