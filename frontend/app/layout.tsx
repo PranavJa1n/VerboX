@@ -29,10 +29,22 @@ const themeScript = `(function () {
 })();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const gaId = process.env.NEXT_PUBLIC_GA_ID?.trim();
+
   return (
     <html lang="en" suppressHydrationWarning className={`${sans.variable} ${code.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {gaId && (
+          <>
+            <script async src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`} />
+            <script
+              dangerouslySetInnerHTML={{
+                __html: `window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', '${gaId}');`,
+              }}
+            />
+          </>
+        )}
       </head>
       <body className="min-h-screen flex flex-col font-sans text-base antialiased selection:bg-terracotta selection:text-white">
         {children}
