@@ -60,7 +60,7 @@ curl -sS --max-time 30 https://verbox-backend.blackpond-d6fc90cf.eastus.azurecon
 echo ""
 
 echo "[startup.sh] Syncing Pixos policy rules from pixos/.verbox/config.py..."
-(cd "$ROOT_DIR/pixos" && "$ROOT_DIR/.venv/bin/verbox" push) || true
+(cd "$ROOT_DIR/pixos" && "$ROOT_DIR/.venv/bin/verbox" push)
 
 RUN_COUNT=0
 while true; do
