@@ -11,9 +11,21 @@ const sans = Roboto({
 const code = JetBrains_Mono({ subsets: ['latin'], variable: '--font-code', display: 'swap' });
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://verbox.akshatcodes.me'),
   title: 'VerboX — Policy-as-Code Engine for AI Agents',
   description:
     'Behavioral governance and policy engine for AI agents: evaluate, audit and intercept risky or redundant tool executions.',
+  alternates: {
+    canonical: '/',
+  },
+  openGraph: {
+    title: 'VerboX — Policy-as-Code Engine for AI Agents',
+    description:
+      'Behavioral governance and policy engine for AI agents: evaluate, audit and intercept risky or redundant tool executions.',
+    url: 'https://verbox.akshatcodes.me',
+    siteName: 'VerboX',
+    type: 'website',
+  },
   verification: {
     google: 'kRwiLCWFO7efOoqt0QZhZr3WlFVT1y7fnAK5tmc6t18',
   },
