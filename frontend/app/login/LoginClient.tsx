@@ -353,7 +353,7 @@ export default function LoginClient({ docsUrl, aboutUrl }: LoginClientProps) {
               <ul className="space-y-2.5 text-sm text-slate-300">
                 <li className="flex items-center gap-3">
                   <span className="font-mono text-xs text-orange-100 border border-orange-100/40 px-2 py-0.5 rounded-br-md rounded-tl-md">01</span>
-                  Sign up &amp; generate your <code className="font-mono text-orange-100">vbx_live_</code> API key
+                  Run <code className="font-mono text-orange-100">pip install verbox</code> &amp; set <code className="font-mono text-orange-100">VERBOX_KEY</code> in <code className="font-mono text-orange-100">.env</code>
                 </li>
                 <li className="flex items-center gap-3">
                   <span className="font-mono text-xs text-orange-100 border border-orange-100/40 px-2 py-0.5 rounded-br-md rounded-tl-md">02</span>
@@ -364,18 +364,35 @@ export default function LoginClient({ docsUrl, aboutUrl }: LoginClientProps) {
                   Monitor blocks, dedup savings &amp; contradictions live
                 </li>
               </ul>
+              <div className="pt-1">
+                <a
+                  href="https://pypi.org/project/verbox/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 border border-orange-100/60 bg-orange-100/10 hover:bg-orange-100 hover:text-black text-orange-100 px-3.5 py-1.5 rounded-br-lg rounded-tl-lg font-mono text-xs transition"
+                >
+                  <span>PyPI: pip install verbox</span>
+                  <span aria-hidden="true">↗</span>
+                </a>
+              </div>
             </div>
             <div className="lg:col-span-7 border border-white/25 rounded-br-2xl rounded-tl-2xl bg-black p-4 md:p-5 font-mono text-xs text-slate-200 overflow-x-auto">
               <div className="flex items-center justify-between text-[11px] text-slate-500 pb-2 mb-3 border-b border-white/10">
                 <span>agent_tools.py</span>
-                <span className="text-orange-100">verbox-sdk</span>
+                <a
+                  href="https://pypi.org/project/verbox/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-orange-100 hover:underline"
+                >
+                  pypi.org/project/verbox
+                </a>
               </div>
               <pre className="leading-relaxed">
-                {`from sdk.guardrail.decorator import guard
-from sdk.tracing.decorator import trace
+                {`from verbox import guard, trace
 
-@guard(agent_id="remediation_engineer", api_key="vbx_live_...")
-@trace(agent_id="remediation_engineer", api_key="vbx_live_...")
+@guard(agent_id="remediation_engineer")
+@trace(agent_id="remediation_engineer")
 def scale_asg_tool(new_capacity: int) -> dict:
     pass`}
               </pre>
@@ -401,6 +418,11 @@ def scale_asg_tool(new_capacity: int) -> dict:
             <div className="space-y-3 md:text-right">
               <h4 className="text-base font-semibold text-white">Resources</h4>
               <ul className="space-y-2.5 text-base">
+                <li>
+                  <a href="https://pypi.org/project/verbox/" target="_blank" rel="noopener noreferrer" className="hover:text-orange-100 transition">
+                    PyPI Package (verbox)
+                  </a>
+                </li>
                 <li>
                   <a href={docsUrl} target="_blank" rel="noopener noreferrer" className="hover:text-orange-100 transition">
                     SDK &amp; API Documentation

@@ -319,6 +319,11 @@ export default function AboutClient({ docsUrl }: AboutClientProps) {
               <h4 className="text-base font-semibold text-white">Resources</h4>
               <ul className="space-y-2.5 text-base">
                 <li>
+                  <a href="https://pypi.org/project/verbox/" target="_blank" rel="noopener noreferrer" className="hover:text-orange-100 transition">
+                    PyPI Package (verbox)
+                  </a>
+                </li>
+                <li>
                   <a href={docsUrl} target="_blank" rel="noopener noreferrer" className="hover:text-orange-100 transition">
                     SDK &amp; API Documentation
                   </a>
