@@ -1,133 +1,144 @@
+from typing import Literal
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends, HTTPException, Query
-from typing import Optional, Dict, Any
+from pymongo.errors import DuplicateKeyError
+
 from backend.auth.deps import get_current_user
+from backend.billing import now
 from backend.schemas.feedback import SubmitLabelRequest, SubmitLabelResponse, AgreementMetricsResponse
 from backend.mongo_util.mongo_client import mongo_client
 from backend.utility.human_feedback import HumanFeedbackLoop
+from backend.api.routes.metrics import _with_project_filter
 
 router = APIRouter()
-
 feedback_loop = HumanFeedbackLoop(mongo_client=mongo_client)
+labels = mongo_client.db.human_labels
+
+
+def reviewable(username, project=None):
+    return _with_project_filter(
+        {
+            "username": username,
+            "verdict_type": {"$in": ["step", "contradiction"]},
+            "flags.0": {"$exists": True},
+        },
+        project,
+    )
+
+
+async def find_span(v):
+    if not v.get("span_id"):
+        return None
+    return await mongo_client.traces.find_one(
+        _with_project_filter(
+            {
+                "username": v["username"],
+                "trace_id": v["trace_id"],
+                "span_id": v["span_id"],
+            },
+            v.get("project", "default"),
+        ),
+        {"_id": 0},
+    )
 
 
 @router.post("/label", response_model=SubmitLabelResponse)
 async def submit_label(request: SubmitLabelRequest, user: dict = Depends(get_current_user)):
-    """
-    A human reviewer records agree/disagree/partially_correct on a
-    specific verdict, with an optional correction note.
-    """
+    username = user["username"]
+    identity = {"username": username, "verdict_id": request.verdict_id}
+    v = await mongo_client.verdicts.find_one({**reviewable(username), **identity})
+    if not v:
+        raise HTTPException(404, "No reviewable verdict found.")
+    if await labels.find_one(identity, {"_id": 1}):
+        raise HTTPException(409, "Already reviewed.")
+    span = await find_span(v) or {}
+    item = {
+        **request.model_dump(),
+        **identity,
+        "label_id": uuid4().hex,
+        "reviewer": username,
+        "reviewed_at": now().isoformat(),
+        "project": v.get("project", "default"),
+        "tool_name": span.get("gen_ai.tool.name", v.get("tool_name")),
+        "flag_types": [f["type"] for f in v["flags"]],
+    }
     try:
-        label = await feedback_loop.submit_label(
-            verdict_id=request.verdict_id,
-            reviewer=request.reviewer or user["username"],
-            reviewer_verdict=request.reviewer_verdict,
-            correction_note=request.correction_note or "",
-            username=user["username"],
-        )
-        return SubmitLabelResponse(**label.to_dict())
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to submit label: {str(e)}")
+        await labels.insert_one({"_id": f"{username}:{request.verdict_id}", **item})
+    except DuplicateKeyError:
+        raise HTTPException(409, "Already reviewed.")
+    return item
 
 
 @router.get("/review")
 async def get_review_feed(
-    flag_type: Optional[str] = Query(default=None),
-    agent_id: Optional[str] = Query(default=None),
-    limit: int = Query(default=100, le=500),
-    project: Optional[str] = Query(default=None),
+    flag_type: str | None = None,
+    agent_id: str | None = None,
+    limit: int = Query(50, ge=1, le=100),
+    project: str | None = None,
+    state: Literal["pending", "reviewed"] = "pending",
     user: dict = Depends(get_current_user),
 ):
-    """
-    Returns verdicts for a human reviewer to browse, optionally filtered
-    by flag type. No prioritization/sampling -- full feed, reviewer picks.
-    """
-    try:
-        items = await feedback_loop.get_review_feed(
-            flag_type=flag_type,
-            agent_id=agent_id,
-            limit=limit,
-            username=user["username"],
-            project=project,
-        )
-        verdict_ids = [v["verdict_id"] for v in items if v.get("verdict_id")]
-        if verdict_ids:
-            cursor = mongo_client.db["human_labels"].find(
-                {"username": user["username"], "verdict_id": {"$in": verdict_ids}}
-            )
-            labels = await cursor.to_list(length=None)
-            label_map = {}
-            for lbl in labels:
-                lbl.pop("_id", None)
-                label_map[lbl["verdict_id"]] = lbl
-            for v in items:
-                vid = v.get("verdict_id")
-                if vid in label_map:
-                    v["human_label"] = label_map[vid]
-
-        span_ids = [v["span_id"] for v in items if v.get("span_id")]
-        if span_ids:
-            spans = await mongo_client.traces.find(
-                {"username": user["username"], "span_id": {"$in": span_ids}}
-            ).to_list(length=None)
-            span_map = {s["span_id"]: s for s in spans}
-            for v in items:
-                s = span_map.get(v.get("span_id"))
-                if s:
-                    v["span_context"] = {
-                        "agent_id": s.get("agent_id", "unknown"),
-                        "tool_name": s.get("gen_ai.tool.name", s.get("tool_name", "unknown")),
-                        "arguments": s.get("gen_ai.tool.call.arguments", s.get("tool_arguments", {})),
-                        "result": s.get("gen_ai.tool.call.result", s.get("tool_result")),
-                    }
-        return {"count": len(items), "items": items}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to fetch review feed: {str(e)}")
+    username = user["username"]
+    query = reviewable(username, project)
+    ids = await labels.distinct("verdict_id", {"username": username})
+    query["verdict_id"] = {"$in" if state == "reviewed" else "$nin": ids}
+    if flag_type:
+        query["flags.type"] = flag_type
+    if agent_id:
+        query["agent_id"] = agent_id
+    items = await mongo_client.verdicts.find(query, {"_id": 0}).sort("evaluated_at", -1).to_list(length=limit)
+    span_ids = [v["span_id"] for v in items if v.get("span_id")]
+    spans = {}
+    if span_ids:
+        async for span in mongo_client.traces.find(
+            _with_project_filter({"username": username, "span_id": {"$in": span_ids}}, project)
+        ):
+            spans[(span.get("project", "default"), span["trace_id"], span["span_id"])] = span
+    saved = {}
+    if state == "reviewed":
+        async for item in labels.find(
+            {"username": username, "verdict_id": {"$in": [v["verdict_id"] for v in items]}}, {"_id": 0}
+        ).sort("reviewed_at", 1):
+            saved[item["verdict_id"]] = item
+    for v in items:
+        v["human_label"] = saved.get(v["verdict_id"])
+        span = spans.get((v.get("project", "default"), v["trace_id"], v.get("span_id")))
+        if span:
+            v["span_context"] = {
+                "agent_id": span.get("agent_id"),
+                "tool_name": span.get("gen_ai.tool.name", span.get("tool_name")),
+                "arguments": span.get("gen_ai.tool.call.arguments", span.get("tool_arguments", {})),
+                "result": span.get("gen_ai.tool.call.result", span.get("tool_result")),
+            }
+    return {"count": len(items), "items": items}
 
 
 @router.get("/verdict/{verdict_id}")
 async def get_verdict_context(verdict_id: str, user: dict = Depends(get_current_user)):
-    """
-    Full context for one verdict: the verdict itself, the span it judged,
-    other steps in the same trace, and any existing human labels on it.
-    """
     try:
         return await feedback_loop.get_verdict_context(verdict_id, username=user["username"])
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to fetch verdict context: {str(e)}")
+    except ValueError:
+        raise HTTPException(404, "Verdict not found")
 
 
 @router.get("/metrics", response_model=AgreementMetricsResponse)
-async def get_agreement_metrics(
-    project: Optional[str] = Query(default=None),
-    user: dict = Depends(get_current_user),
-):
-    """
-    Judge-vs-human agreement rate, broken down by prompt_version -- the
-    trend line showing whether the judge is improving over iterations.
-    """
-    try:
-        username = user["username"]
-        labels = await feedback_loop.get_all_labels(username=username)
-
-        verdict_ids = list({l["verdict_id"] for l in labels})
-        verdicts_map: Dict[str, Any] = {}
-        if verdict_ids:
-            v_query: Dict[str, Any] = {"username": username, "verdict_id": {"$in": verdict_ids}}
-            if project and project.strip().lower() not in ("", "all"):
-                norm = project.strip().lower()
-                if norm == "default":
-                    v_query = {"$and": [v_query, {"$or": [{"project": "default"}, {"project": {"$exists": False}}]}]}
-                else:
-                    v_query["project"] = norm
-            cursor = mongo_client.verdicts.find(v_query)
-            docs = await cursor.to_list(length=None)
-            verdicts_map = {d["verdict_id"]: d for d in docs}
-            if project and project.strip().lower() not in ("", "all"):
-                labels = [l for l in labels if l["verdict_id"] in verdicts_map]
-
-        metrics = feedback_loop.calculate_agreement_metrics(labels, verdicts_map)
-        return AgreementMetricsResponse(**metrics)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to compute metrics: {str(e)}")
+async def get_agreement_metrics(project: str | None = None, user: dict = Depends(get_current_user)):
+    username = user["username"]
+    saved = {}
+    async for label in labels.find(
+        {"username": username},
+        {
+            "verdict_id": 1,
+            "reviewer_verdict": 1,
+        },
+    ).sort("reviewed_at", 1):
+        saved[label["verdict_id"]] = label
+    if not saved:
+        return {"total": 0}
+    query = {**reviewable(username, project), "verdict_id": {"$in": list(saved)}}
+    verdicts = {
+        v["verdict_id"]: v
+        async for v in mongo_client.verdicts.find(query, {"verdict_id": 1, "prompt_version": 1})
+    }
+    return feedback_loop.calculate_agreement_metrics([saved[k] for k in verdicts], verdicts)

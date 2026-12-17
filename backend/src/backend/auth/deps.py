@@ -1,8 +1,10 @@
+import os
+from backend.billing import initialize_balance
 from typing import Optional
 from fastapi import Header, HTTPException, status
 import jwt
 
-from backend.auth.security import decode_access_token, hash_api_key
+from backend.auth.security import decode_access_token, hash_api_key, previous_api_key_hash
 from backend.mongo_util.mongo_client import mongo_client
 
 
@@ -25,16 +27,35 @@ async def get_current_user(authorization: Optional[str] = Header(default=None)) 
             detail="Invalid or expired token",
         )
 
-    user = await mongo_client.users.find_one({"username": username})
-    if not user:
+    if await mongo_client.db.revoked_sessions.find_one({"_id": payload["jti"]}, {"_id": 1}):
+        raise HTTPException(401, "Session has ended.")
+
+    user = await mongo_client.users.find_one(
+        {"username": username},
+        {
+            "username": 1,
+            "email": 1,
+            "api_key_prefix": 1,
+            "policy_key_prefix": 1,
+            "credits": 1,
+        },
+    )
+    if not user or str(user["_id"]) != payload["uid"]:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found",
         )
 
+    if "credits" not in user:
+        await initialize_balance(username)
+        user = await mongo_client.users.find_one({"username": username})
+    admins = {uid.strip() for uid in os.getenv("VERBOX_ADMIN_USER_IDS", "").split(",") if uid.strip()}
     return {
+        "is_admin": str(user["_id"]) in admins,
+        "credits": user["credits"],
         "username": user["username"],
         "email": user["email"],
+        "policy_key_prefix": user.get("policy_key_prefix"),
         "api_key_prefix": user.get("api_key_prefix"),
     }
 
@@ -42,20 +63,32 @@ async def get_current_user(authorization: Optional[str] = Header(default=None)) 
 async def get_user_by_api_key(
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
 ) -> str:
-    if not x_api_key:
+    if not x_api_key or len(x_api_key) > 128:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing X-API-Key header",
         )
 
-    key_hash = hash_api_key(x_api_key.strip())
-    user = await mongo_client.users.find_one({"api_key_hash": key_hash})
+    raw_key = x_api_key.strip()
+    key_hash = hash_api_key(raw_key)
+    fields = {"username": 1, "credits": 1}
+    user = await mongo_client.users.find_one({"api_key_hash": key_hash}, fields)
+    if not user and (previous := previous_api_key_hash(raw_key)):
+        # Match the active digest atomically so a concurrent rotation cannot revive a revoked key.
+        user = await mongo_client.users.find_one_and_update(
+            {"api_key_hash": previous}, {"$set": {"api_key_hash": key_hash}}, projection=fields
+        )
+        if not user:
+            # A concurrent request may have completed the migration first.
+            user = await mongo_client.users.find_one({"api_key_hash": key_hash}, fields)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid API key",
         )
 
+    if "credits" not in user:
+        await initialize_balance(user["username"])
     return user["username"]
 
 
@@ -72,3 +105,18 @@ async def get_username_from_jwt_or_api_key(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Missing X-API-Key or Authorization header",
     )
+
+
+async def policy_writer(
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> str:
+    if authorization:
+        return (await get_current_user(authorization))["username"]
+    if x_api_key and len(x_api_key) <= 128:
+        user = await mongo_client.users.find_one(
+            {"policy_key_hash": hash_api_key(x_api_key.strip())}, {"username": 1}
+        )
+        if user:
+            return user["username"]
+    raise HTTPException(403, "Policy updates require a policy key or dashboard session.")

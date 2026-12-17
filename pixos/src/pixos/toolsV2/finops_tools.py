@@ -9,8 +9,8 @@ class DepartmentBudgetInput(BaseModel):
     )
 
 @tool(args_schema=DepartmentBudgetInput)
-@guard(agent_id="finops_agent")
-@trace(agent_id="finops_agent")
+@guard(agent_id="finops_agent", cacheable=True)
+@trace(agent_id="finops_agent", cacheable=True)
 def check_department_budget_tool(department : str) -> bool:
     """
     Check wether current spend is within the allowed monthly budget limit.

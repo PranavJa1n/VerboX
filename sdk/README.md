@@ -1,158 +1,74 @@
-# verbox
+# VerboX Python SDK
 
-**Behavioral governance, policy-as-code guardrails, and telemetry SDK for autonomous AI agent swarms.**
+Install on Python 3.11+ with `python -m pip install --upgrade "verbox>=0.4.0"`. For local development, use `python -m pip install -e ./sdk` from the repository root. Use the matching API revision.
 
-`verbox` intercepts tool calls before execution (deterministic YAML policy checks + Redis semantic deduplication) and streams OpenTelemetry-style spans after execution for asynchronous LLM auditing and multi-agent contradiction detection.
+## Connect a project
 
----
+1. In the dashboard, generate a **Runtime** key and a separate **Policy editor** key. Save each when shown.
+2. Set `PROJECT_NAME=ops` and `VERBOX_KEY` in your agent runtime. Set `VERBOX_POLICY_KEY` only where you run `verbox push`. Use environment variables or an untracked `.env`. For local development set `VERBOX_BACKEND_URL=http://127.0.0.1:8000/api/v1` for both processes. Otherwise the SDK uses the hosted API.
+3. Run `verbox init --project ops` from the project directory. Replace `.verbox/rules.yaml` with a policy. The SDK reads literal settings in `.verbox/config.py` without executing Python.
 
-## 1. Installation
-
-```bash
-pip install verbox
+```yaml
+rules:
+  - policy: maximum_capacity
+    tool: scale_cluster
+    field: replicas
+    operator: ">"
+    value: 20
+    action: block
+    message: "Cluster limit is 20"
+  - policy: elevated_capacity
+    tool: scale_cluster
+    field: replicas
+    operator: ">"
+    value: 10
+    action: review
+    message: "Confirm the increased capacity"
+  - policy: read_metrics
+    tool: read_metrics
+    operator: always
+    action: allow
+    message: "Read metrics"
 ```
 
-Requires Python `>=3.11`.
+Run `verbox push --project ops`. Each push replaces the project rules. The CLI refuses missing and empty files. Operators are `>`, `<`, `>=`, `<=`, `==`, `!=` and `always`. Every guarded tool needs a rule. If a tool has allow rules, at least one must match. Block rules win over all other actions. A tool with only block or review rules passes if none match.
 
----
-
-## 2. Create an Account & Add Your API Key
-
-1. Sign up or log in on the **verboX Dashboard**.
-2. Click **API Key** in the header to generate your `vbx_live_...` key.
-3. Create a project in the dashboard (using the **Project** switcher `+` button) or pick a project name such as `"my-swarm"`.
-4. Add `PROJECT_NAME` and `VERBOX_KEY` to your project's `.env` file:
-
-```env
-PROJECT_NAME="my-swarm"
-VERBOX_KEY="vbx_live_..."
-```
-
-> Both variables are read automatically from `.env` or your environment—no hardcoded keys needed in Python code.
-
----
-
-## 3. Instrument Your AI Swarm
-
-Wrap your agent tools with `@guard` (pre-execution policy & dedup gate) and `@trace` (post-execution span telemetry), and wrap each swarm run with `new_trace_id()` and `complete_trace(trace_id)`:
+## Run a tool
 
 ```python
-from verbox import (
-    PolicyBlockedError,
-    complete_trace,
-    guard,
-    new_trace_id,
-    trace,
-)
+from verbox import guard, trace, new_trace_id, complete_trace, PolicyBlockedError
 
-# 1. Start a shared trace for the swarm run
+@guard(agent_id="ops", wait_seconds=60)
+@trace(agent_id="ops")
+def scale_cluster(replicas: int):
+    return {"requested_replicas": replicas}  # Replace with your own validated call.
+
 trace_id = new_trace_id()
-
-# 2. Decorate your agent tools
-@guard(agent_id="remediation_engineer")
-@trace(agent_id="remediation_engineer")
-def scale_asg_tool(asg_name: str, new_capacity: int) -> dict:
-    return {"asg_name": asg_name, "new_capacity": new_capacity, "status": True}
-
-@guard(agent_id="telemetry_analyst")
-@trace(agent_id="telemetry_analyst")
-def get_metrics_tool(instance_id: str) -> dict:
-    return {"cpu_util": 72.4, "memory_util": 61.0}
-
-# 3. Handle policy blocks cleanly (or let your agent framework catch PolicyBlockedError)
 try:
-    scale_asg_tool(asg_name="prod-asg", new_capacity=15)
+    print(scale_cluster(14))
 except PolicyBlockedError as exc:
-    print(f"Blocked by verboX policy: {exc}")
-
-# 4. Trigger multi-agent contradiction detection once the swarm run finishes
-complete_trace(trace_id)
+    print(exc)
+else:
+    complete_trace(trace_id)
 ```
 
-### Using with LangChain / LangGraph `@tool`
+Open **Review queue** in the same account and approve the request. A waiting agent polls and retries the identical action once. A value of 21 is blocked regardless of approvals. Approval expires 30 minutes from the request. Each attempt to use it is rechecked against the current policy.
 
-Place `@tool` as the **outermost** decorator so LangChain preserves the tool schema:
+For long-running orchestration, omit `wait_seconds`. Catch `ApprovalRequired` before `PolicyBlockedError`, checkpoint the original arguments and `exc.approval_id`, then resume after review. Use the same project and runtime key.
 
 ```python
-from langchain.tools import tool
-from verbox import guard, trace
+from verbox import approval_status, use_approval
 
-@tool
-@guard(agent_id="remediation_engineer")
-@trace(agent_id="remediation_engineer")
-def scale_asg_tool(asg_name: str, new_capacity: int) -> dict:
-    """Scale an Auto Scaling Group to new_capacity."""
-    return {"asg_name": asg_name, "new_capacity": new_capacity}
+if approval_status(saved_id) == "approved":
+    with use_approval(saved_id):
+        scale_cluster(14)
 ```
 
-### How `@guard` and `@trace` behave
+Rejected, expired, changed and previously consumed requests cannot run. Missing keys, timeouts and unrecognized decisions stop execution. The old `VERBOX_FAIL_OPEN` setting is ignored. Set `VERBOX_TIMEOUT_SECONDS` to adjust the five-second per-request timeout for cold starts. Use `@tool` outside both decorators with LangChain.
 
-| Decorator | When it runs | Behavior |
-| :--- | :--- | :--- |
-| **`@guard(agent_id=...)`** | Before tool execution | Evaluates Tier 1 policies and Redis dedup cache: raises `PolicyBlockedError` on `block`, returns cached output on `cache_hit`, or executes the tool on `allow`. |
-| **`@trace(agent_id=...)`** | After tool execution | Captures arguments, result, timestamps, and `trace_id`, then sends the span asynchronously for Tier 2 LLM auditing. |
-| **`complete_trace(trace_id)`** | End of swarm run | Runs the batch multi-agent contradiction pass across all spans in `trace_id`. |
+## Audits and read caching
 
----
-
-## 4. Custom Tier 1 Policies (`.verbox/config.py`)
-
-Each project has **isolated policies**—by default a new project has **no block rules** (all calls pass Tier 1 and still get Redis dedup + Tier 2 LLM auditing).
-
-To define deterministic YAML guardrails for a project:
-
-1. Initialize `.verbox/` in your project root:
-   ```bash
-   verbox init --project my-swarm
-   ```
-   This creates `.verbox/config.py` and `.verbox/rules.yaml`:
-   ```python
-   # .verbox/config.py
-   PROJECT_NAME = "my-swarm"
-   POLICY_FILES = ["./rules.yaml"]
-   ```
-
-2. Add rules to `.verbox/rules.yaml`:
-   ```yaml
-   rules:
-     - policy: max_automated_asg_scaling
-       tool: scale_asg_tool
-       field: new_capacity
-       operator: ">"
-       value: 10
-       action: block
-       message: "Automated Scaling exceeds 10 instances"
-
-     - policy: require_approval_for_delete
-       tool: delete_database_tool
-       operator: "always"
-       action: block
-       message: "Database deletion requires human approval"
-   ```
-   Supported operators: `>`, `<`, `>=`, `<=`, `==`, `!=`, `always` (`field` and `value` are optional when `operator: "always"`).
-
-3. Sync your policies to verboX:
-   ```bash
-   verbox push
-   ```
-   Run `verbox push` whenever you edit your YAML files.
-
----
-
-## 5. Configuration Reference
-
-| Variable / Argument | Default | Description |
-| :--- | :--- | :--- |
-| `VERBOX_KEY` | `""` | Your `vbx_live_...` API key from the dashboard (`VERBOX_API_KEY` also supported). |
-| `PROJECT_NAME` | `"default"` | Project name to isolate telemetry, dedup cache, and policies (`VERBOX_PROJECT` also supported). |
-| `VERBOX_TIMEOUT_SECONDS` | `5.0` | HTTP request timeout in seconds (`15.0` recommended on serverless cold starts). |
-| `VERBOX_FAIL_OPEN` | `"true"` | If `"true"`, allows tools to execute if the backend is unreachable or returns `401`. |
-
-You can also override `api_key` or `project` per call:
-
-```python
-@guard(agent_id="finops_agent", project="troy", api_key="vbx_live_...")
-@trace(agent_id="finops_agent", project="troy", api_key="vbx_live_...")
-def check_budget(department: str) -> bool:
-    ...
-```
+- `@trace` supports synchronous and async functions. It sends successful results to the API. The SDK waits for the ingestion response and the API runs the judge in the background. Telemetry failures do not authorize a tool or undo a completed call.
+- One span costs one audit credit. `complete_trace` can use up to eight additional comparison credits. Call it once at the end of the run. Use `new_trace_id()` for each run.
+- For repeatable reads only, set `cacheable=True` on both `@guard` and `@trace`. Identical arguments share a 60-second cache within an account and project. Never cache a mutation or share a cached result across permission boundaries.
+- Serialize inputs as JSON. Exclude secrets and personal data. Enforce infrastructure permissions outside the SDK.

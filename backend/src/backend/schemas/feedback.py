@@ -1,22 +1,25 @@
-from pydantic import BaseModel, Field
-from typing import Optional, Dict, Any
+from typing import Any, Literal
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
 
 class SubmitLabelRequest(BaseModel):
-    verdict_id: str
-    reviewer: str
-    reviewer_verdict: str = Field(..., description="'agree', 'disagree', or 'partially_correct'")
-    correction_note: Optional[str] = ""
+    model_config = ConfigDict(str_strip_whitespace=True)
+    verdict_id: str = Field(min_length=1, max_length=128)
+    reviewer_verdict: Literal["agree", "disagree", "partially_correct"]
+    correction_note: str = Field(default="", max_length=1000)
 
-class SubmitLabelResponse(BaseModel):
+    @model_validator(mode="after")
+    def check_note(self):
+        if self.reviewer_verdict != "agree" and not self.correction_note:
+            raise ValueError("Explain the correction for future audits.")
+        return self
+
+
+class SubmitLabelResponse(SubmitLabelRequest):
     label_id: str
-    verdict_id: str
     reviewer: str
-    reviewer_verdict: str
-    correction_note: Optional[str] = ""
     reviewed_at: str
 
-class ReviewFeedItem(BaseModel):
-    model_config = {"extra": "allow"}  # verdict docs vary in shape (step vs contradiction)
 
 class AgreementMetricsResponse(BaseModel):
     total: int
@@ -24,4 +27,4 @@ class AgreementMetricsResponse(BaseModel):
     disagree: int = 0
     partially_correct: int = 0
     agreement_rate_pct: float = 0.0
-    by_version: Dict[str, Any] = {}
+    by_version: dict[str, Any] = Field(default_factory=dict)

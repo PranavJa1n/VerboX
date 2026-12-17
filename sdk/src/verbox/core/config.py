@@ -1,16 +1,13 @@
-import importlib.util
+import ast
 import os
 from pathlib import Path
 from types import ModuleType
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
 
-_parents = Path(__file__).resolve().parents
-_monorepo_env = (_parents[4] if len(_parents) > 4 else _parents[-1]) / ".env"
-
-if _monorepo_env.exists():
-    load_dotenv(dotenv_path=_monorepo_env, override=True)
-else:
-    load_dotenv()
+# Resolve project settings relative to the process, including installed wheels.
+_env_path = find_dotenv(usecwd=True)
+if _env_path:
+    load_dotenv(dotenv_path=_env_path, override=False)
 
 
 def _find_user_config() -> Path | None:
@@ -23,11 +20,18 @@ def _find_user_config() -> Path | None:
 
 
 def _load_module(path: Path) -> ModuleType | None:
-    spec = importlib.util.spec_from_file_location("verbox_user_config", path)
-    if spec is None or spec.loader is None:
-        return None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    # Configuration is data. Never execute a file discovered in a parent directory.
+    mod = ModuleType("verbox_user_config")
+    for statement in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(statement, ast.Assign) and len(statement.targets) == 1:
+            target = statement.targets[0]
+            if isinstance(target, ast.Name) and target.id in {
+                "POLICY_FILES",
+                "RULES_PATH",
+                "PROJECT_NAME",
+                "TIMEOUT_SECONDS",
+            }:
+                setattr(mod, target.id, ast.literal_eval(statement.value))
     return mod
 
 
@@ -64,7 +68,6 @@ class SDKConfig:
     policy_files: list[Path] = _resolve_policy_files(_user_config_path, _user_config_mod)
     backend_base_url: str = (
         os.getenv("VERBOX_BACKEND_URL")
-        or getattr(_user_config_mod, "BACKEND_URL", None)
         or "https://verbox-backend.blackpond-d6fc90cf.eastus.azurecontainerapps.io/api/v1"
     ).rstrip("/")
     api_key: str = os.getenv("VERBOX_KEY") or os.getenv("VERBOX_API_KEY", "")
@@ -75,13 +78,8 @@ class SDKConfig:
         or "default"
     ).strip() or "default"
     timeout_seconds: float = float(
-        os.getenv("VERBOX_TIMEOUT_SECONDS")
-        or getattr(_user_config_mod, "TIMEOUT_SECONDS", 5.0)
+        os.getenv("VERBOX_TIMEOUT_SECONDS") or getattr(_user_config_mod, "TIMEOUT_SECONDS", 5.0)
     )
-    fail_mode: bool = (
-        os.getenv("VERBOX_FAIL_OPEN")
-        or str(getattr(_user_config_mod, "FAIL_OPEN", "true"))
-    ).lower() == "true"
 
 
 config = SDKConfig()

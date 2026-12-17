@@ -8,7 +8,7 @@ from verbox.core.config import config
 
 _DEFAULT_CONFIG = '''"""verboX project configuration."""
 
-PROJECT_NAME = "{project}"
+PROJECT_NAME = {project!r}
 POLICY_FILES = ["./rules.yaml"]
 '''
 
@@ -47,8 +47,8 @@ def _cmd_init(project: str | None) -> int:
 
 def _cmd_push(project: str | None) -> int:
     if not config.policy_files:
-        print("No POLICY_FILES found in .verbox/config.py — pushing empty ruleset (all tools allowed).")
-        rules: list[dict] = []
+        print("No policy files configured. Existing rules were left intact.", file=sys.stderr)
+        return 1
     else:
         rules = []
         for path in config.policy_files:
@@ -56,14 +56,19 @@ def _cmd_push(project: str | None) -> int:
                 print(f"Error: policy file not found: {path}", file=sys.stderr)
                 return 1
             data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-            file_rules = data.get("rules", [])
+            file_rules = data.get("rules")
             if not isinstance(file_rules, list):
                 print(f"Error: '{path}' must contain a top-level 'rules:' list.", file=sys.stderr)
                 return 1
             rules.extend(file_rules)
 
+    if not rules:
+        print("Empty policy file. Existing rules were left intact.", file=sys.stderr)
+        return 1
     res = push_policies(rules, project=project)
-    print(f"Synced {res.get('count', len(rules))} rule(s) to project '{res.get('project', project or config.project_name)}'.")
+    print(
+        f"Synced {res.get('count', len(rules))} rule(s) to project '{res.get('project', project or config.project_name)}'."
+    )
     return 0
 
 

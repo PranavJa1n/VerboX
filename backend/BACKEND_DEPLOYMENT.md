@@ -1,175 +1,31 @@
-# verboX Backend Deployment & Maintenance Guide
+# VerboX release checklist
 
-Production deployment reference for the **verboX FastAPI backend** running on **Azure Container Apps** with automated CI/CD via **GitHub Actions** and **GitHub Container Registry (`ghcr.io`)**.
+The dashboard is a Next.js 16 application on Vercel. The API is FastAPI on Azure Container Apps. The SDK is published separately to PyPI. Deploying any one of these does not upgrade the other two.
 
----
+| Surface | Current target |
+| --- | --- |
+| Frontend | [verbox.akshatcodes.me](https://verbox.akshatcodes.me/) and [Vercel alias](https://verbox-tau.vercel.app/) |
+| API | [Azure Container Apps health](https://verbox-backend.blackpond-d6fc90cf.eastus.azurecontainerapps.io/health) and [API docs](https://verbox-backend.blackpond-d6fc90cf.eastus.azurecontainerapps.io/docs) |
+| Azure | Resource group `AI-900-lab`, environment `verbox-env`, app `verbox-backend` in East US, port 8000 |
+| Deployment | [GitHub Actions workflow](../.github/workflows/deploy-backend.yml), [GHCR image](https://github.com/PranavJa1n/VerboX/pkgs/container/verbox-backend) |
+| Python client | [verbox on PyPI](https://pypi.org/project/verbox/) |
 
-## Production Overview
+## Before merging
 
-| Item | Value |
-| :--- | :--- |
-| **Live Base URL** | `https://verbox-backend.blackpond-d6fc90cf.eastus.azurecontainerapps.io` |
-| **API Prefix** | `https://verbox-backend.blackpond-d6fc90cf.eastus.azurecontainerapps.io/api/v1` |
-| **Swagger UI** | `https://verbox-backend.blackpond-d6fc90cf.eastus.azurecontainerapps.io/docs` |
-| **OpenAPI JSON** | `https://verbox-backend.blackpond-d6fc90cf.eastus.azurecontainerapps.io/openapi.json` |
-| **Health Endpoint** | `https://verbox-backend.blackpond-d6fc90cf.eastus.azurecontainerapps.io/health` |
-| **Azure Resource Group** | `AI-900-lab` (`eastus`) |
-| **Container Apps Env** | `verbox-env` (`--logs-destination none`) |
-| **Container App** | `verbox-backend` (`0.5 vCPU`, `1.0Gi`, `min-replicas: 0`, `max-replicas: 1`, port `8000`) |
-| **Container Registry** | `ghcr.io/pranavja1n/verbox-backend` |
-| **CI/CD Workflow** | `../.github/workflows/deploy-backend.yml` |
+Pushing backend changes to main or manually dispatching the workflow runs the backend and SDK tests, builds a Linux container and updates Azure with its SHA tag. Changes under only frontend or SDK do not trigger that workflow. Validate this release against staging before a production push.
 
----
+1. Take a database backup. Use an isolated staging database. Check for duplicate normalized usernames, emails, project names per user and policy documents per project. The API creates unique indexes on these fields at startup. Give its database identity index management rights or provision those indexes in advance. Check compatibility of TTL and compound indexes in the target Cosmos Mongo configuration. Startup intentionally fails if the indexes cannot be ensured. Never assign records missing an owner to a guessed account.
+2. Configure Azure secrets before deploying. Use **different** high-entropy values for `JWT_SECRET` and `API_KEY_PEPPER`. Each should contain at least 32 characters. Generate each separately with `openssl rand -hex 32`. The hosted workflow references Container Apps secrets `verbox-jwt`, `verbox-pepper`, `verbox-llm-url` and `verbox-admin`. Do not paste values into source or CI logs. The new JWT format signs out old sessions. Preserve an existing secure pepper if available. For a rotation, set `PREVIOUS_API_KEY_PEPPER` and an absolute Unix timestamp in `KEY_MIGRATION_UNTIL` to upgrade valid runtime keys when used. The hosted transition uses `verbox-old-pepper` until January 16, 2027 at 14:00 UTC. After that, regenerate unused legacy keys. Remove the old secret once no revisions reference it. Without both migration settings only the current pepper is accepted.
+3. Set `MONGO_URI`, `MONGODB_DB_NAME`, Redis settings including `REDIS_TLS=true` for TLS deployments, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_API_KEY_JD` and `AZURE_OPENAI_API_KEY_CD`. The endpoint is the Azure resource root. Verify that the deployment supports structured responses for both API versions in the clients. See [the environment example](.env.example). Leave browser CORS empty for the same-origin Next.js proxy. Only add explicit trusted browser origins when needed.
+4. Verify your own existing dashboard account independently. In the configured database, read only the account ID with `db.users.findOne({username: "YOUR_USERNAME"}, {_id: 1})`. Set `VERBOX_ADMIN_USER_IDS` on the backend to that ID as plain text, without the ObjectId wrapper. Multiple trusted IDs can be comma-separated. An empty list disables the admin portal. There is no client-side role selection and no email or first-user promotion. Use a strong unique password.
+5. Set Vercel's server-only `BACKEND_URL` to the API base including `/api/v1`, for example `https://verbox-backend.blackpond-d6fc90cf.eastus.azurecontainerapps.io/api/v1`. Use HTTPS and Node 22 or newer. Keep `VERBOX_POLL_INTERVAL_MS` at 15000 unless load tests support faster polling. See [frontend settings](../frontend/.env.example).
+6. Coordinate the SDK upgrade with policy owners. Install the matching SDK from the local checkout for staging. Version 0.4.0 denies missing or invalid decisions. Older clients can still run tools after authentication or network errors. Configure `VERBOX_KEY` for runtime and `VERBOX_POLICY_KEY` separately for trusted policy deployment. Add an explicit rule for **every** guarded tool before cutover. Unconfigured tools now block. Enable caching only on appropriate reads. See the [SDK guide](../sdk/README.md).
+7. Confirm the cost policy before launch. The first authenticated use of an existing account with no balance initializes 50 credits. New accounts get 50 at signup. No balance is reset on subsequent logins. Check signup rate limits behind the actual Vercel and Azure proxies. The API limits by observed source and identifier. An upstream proxy may share its source address across users. The trial does not verify mailbox ownership. Use edge abuse controls and consider email verification before broad promotion.
 
-## How CI/CD Works
+## Verification and rollback
 
-Pushing to `main` automatically deploys when changes touch `backend/**` or `.github/workflows/deploy-backend.yml`:
-
-1. **`verify` job:** Installs `uv`, runs `uv sync --frozen --no-dev`, installs `en_core_web_sm`, and smoke-tests `GET /health` using `fastapi.testclient.TestClient`. If this fails, deployment is aborted.
-2. **`build-and-deploy` job:** Builds `backend/Dockerfile`, pushes `ghcr.io/pranavja1n/verbox-backend:sha-<commit>` (and `:latest`), logs into Azure using the `AZURE_CREDENTIALS` GitHub secret, and runs `az containerapp update` with the immutable `:sha-<commit>` tag so Azure always rolls out a fresh revision.
-
-> **Note:** Commits touching only `pixos/`, `sdk/`, or `frontend/` do **not** trigger a backend redeploy. You can still trigger a deploy manually from **GitHub → Actions → Deploy Backend to Azure Container Apps → Run workflow**.
-
----
-
-## Developer Guide for Future Backend Updates
-
-### 1. Adding or Updating a Python Library
-
-Both `backend/Dockerfile` and the CI workflow run `uv sync --frozen --no-dev`. If `backend/pyproject.toml` and `backend/uv.lock` are out of sync—or if you import a library without adding it to `backend/pyproject.toml`—CI will fail before deploying.
-
-1. **Edit dependencies** in `backend/pyproject.toml` under `[project].dependencies` (avoid adding `dotenv-python`, which conflicts with `python-dotenv`).
-2. **Regenerate `backend/uv.lock`** from the **repo root (`verboX/`)** — **no `.venv` activation needed**:
-   ```bash
-   # Run from: verboX/ (repo root) | venv activation: NOT required
-   uv lock --directory backend
-   ```
-3. **Install into the shared root `.venv`** so your local environment stays in sync — **no `.venv` activation needed**:
-   ```bash
-   # Run from: verboX/ (repo root) | venv activation: NOT required
-   uv pip install --python .venv/bin/python -e ./backend
-   ```
-4. **If the library requires OS packages or non-PyPI models** (for example, another spaCy language model or a C library):
-   - Add the `apt-get` or wheel install step to `backend/Dockerfile`.
-   - If it is loaded during app import/startup, also add the install step to the `verify` job in `.github/workflows/deploy-backend.yml`.
-
----
-
-### 2. Adding New Environment Variables or Secrets
-
-The root `.env` file is gitignored and excluded from Docker builds via `backend/.dockerignore`, so new variables added locally will **not** exist in production automatically.
-
-1. **Add the variable locally** to `verboX/.env` (the central `.env` used by `backend`, `pixos`, and `sdk`).
-2. **Add it to Azure Container Apps** from **any directory** (`az` CLI logged in) — **no `.venv` activation needed**:
-   - For **sensitive values** (API keys, passwords, connection strings):
-     ```bash
-     # Run from: any directory | venv activation: NOT required
-     az containerapp secret set \
-       --name verbox-backend \
-       --resource-group AI-900-lab \
-       --secrets my-new-secret="YOUR_SECRET_VALUE"
-
-     az containerapp update \
-       --name verbox-backend \
-       --resource-group AI-900-lab \
-       --set-env-vars MY_NEW_ENV_VAR=secretref:my-new-secret
-     ```
-   - For **non-secret config values** (flags, ports, URLs):
-     ```bash
-     # Run from: any directory | venv activation: NOT required
-     az containerapp update \
-       --name verbox-backend \
-       --resource-group AI-900-lab \
-       --set-env-vars MY_CONFIG_VAR="some-value"
-     ```
-   > **Important:** Do **not** set `VERBOX_RULES_DIR` on Azure unless overriding the built-in rules folder—omitting it lets `backend/src/backend/core/config.py` use `_DEFAULT_RULES_DIR` inside the container.
-3. **If the variable is required at module import time** (similar to `AZURE_OPENAI_API_KEY_JD` in `backend/src/backend/judge/llm_client.py`), add a dummy placeholder under `env:` in the `Smoke test FastAPI app & /health endpoint` step of `.github/workflows/deploy-backend.yml` so CI can import `backend.main`.
-
----
-
-### 3. Adding Routes, YAML Policy Rules, or CORS
-
-- **New API routes:** Register routers in `backend/src/backend/api/router.py`; FastAPI automatically exposes them in `/docs` and `/openapi.json`.
-- **New YAML rules:** Add `.yaml` / `.yml` files under `backend/src/backend/api/routes/rules/`. They are copied into the image (`COPY src ./src`) and loaded once per container worker via `@lru_cache` in `backend/src/backend/api/dependencies.py`.
-- **CORS for deployed frontend:** `backend/src/backend/main.py` does not currently include `CORSMiddleware`. If a browser-hosted Next.js frontend calls the Azure backend URL directly, add `CORSMiddleware` with your frontend origin(s).
-- **Stateless execution (`min-replicas: 0`):** The app scales to zero when idle and spins up on the next request (expect a short cold start). Never rely on local container memory or container disk for persistent state—use Redis (`backend/dedup/`) or MongoDB/Cosmos DB (`backend/mongo_util/`).
-
----
-
-### 4. Testing Locally Before Pushing
-
-Run these from the **repo root (`verboX/`)** — you can call `.venv/bin/python` directly (**no `.venv` activation needed**) or activate first with `source .venv/bin/activate`.
-
-```bash
-# Run from: verboX/ (repo root) | venv activation: NOT required
-
-# 1. Verify dependency compatibility
-uv pip check --python .venv/bin/python
-
-# 2. Smoke-test FastAPI app & /health (same check CI runs)
-.venv/bin/python -c "
-from fastapi.testclient import TestClient
-from backend.main import app
-r = TestClient(app).get('/health')
-assert r.status_code == 200 and r.json() == {'status': 'ok'}, r.text
-print('OK:', r.json())
-"
-
-# 3. Run the backend locally with auto-reload (reads central verboX/.env)
-.venv/bin/uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-If you prefer activating the virtual environment first:
-
-```bash
-# Run from: verboX/ (repo root) | venv activation: YES
-source .venv/bin/activate
-uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
-```
-
----
-
-### 5. Deploying, Checking Logs & Troubleshooting on Azure
-
-All commands below can be run from **any directory** (except `git`, which must run inside `verboX/`) — **no `.venv` activation needed**:
-
-- **Deploy new backend changes:**
-  ```bash
-  # Run from: verboX/ (repo root) | venv activation: NOT required
-  git add backend/
-  git commit -m "feat(backend): describe your change"
-  git push origin main
-  ```
-- **Watch the GitHub Actions deployment:**
-  ```bash
-  # Run from: verboX/ (repo root) | venv activation: NOT required
-  gh run list -L 5
-  gh run watch
-  ```
-- **Check live Container App logs (stdout/stderr):**
-  ```bash
-  # Run from: any directory | venv activation: NOT required
-  az containerapp logs show --name verbox-backend --resource-group AI-900-lab --follow
-  ```
-- **Check active revisions & deployed image SHA:**
-  ```bash
-  # Run from: any directory | venv activation: NOT required
-  az containerapp revision list \
-    --name verbox-backend \
-    --resource-group AI-900-lab \
-    --query "[].{name:name,active:properties.active,image:properties.template.containers[0].image,traffic:properties.trafficWeight}" \
-    -o table
-  ```
-- **Verify the live endpoint:**
-  ```bash
-  # Run from: any directory | venv activation: NOT required
-  curl -i https://verbox-backend.blackpond-d6fc90cf.eastus.azurecontainerapps.io/health
-  ```
-- **Rollback to a previous commit image:**
-  ```bash
-  # Run from: any directory | venv activation: NOT required
-  az containerapp update \
-    --name verbox-backend \
-    --resource-group AI-900-lab \
-    --image ghcr.io/pranavja1n/verbox-backend:sha-<7-char-commit-sha>
-  ```
+- Run the [local checks](../README.md#verification), `uv lock --check --directory backend` and `uv build --directory sdk`. The Docker image uses frozen production dependencies. CI uses a disposable Mongo service and simulated Redis and model responses.
+- Validate a real staging signup, policy push, blocked call, approved retry, opt-in cache hit, Azure audit, reviewer correction, and credit debit and refund. Use separate user and admin sessions to request, grant and decline credits. Confirm that a second grant cannot change the balance.
+- Compare cold and warm response times from the SDK region. The recorded Container Apps configuration can scale to zero. Choose minimum replicas and timeouts from measurements. The health endpoint only checks that the HTTP process responds.
+- Deploy the coordinated API and dashboard revisions and distribute the tested client. Monitor revision health, HTTP 401/402/429/503 rates, failed reservations and approval timeouts. Do not publish a latency guarantee without measurements.
+- To roll back, restore traffic to the previous tested Container Apps revision and Vercel deployment. Preserve the user and credit collections. Reconcile pending grants and in-flight reservations before resuming changes. Keep key changes coordinated with SDK users. Do not restore insecure default secrets or a fail-open client for protected operations.

@@ -39,7 +39,7 @@ def scale_asg_tool(asg_name: str, new_capacity: int) -> dict[str, int | bool]:
     return scale_asg(asg_name, new_capacity)
 
 @tool(args_schema=RollbackInput)
-@guard(agent_id="remediation_engineer")
+@guard(agent_id="remediation_engineer", wait_seconds=60)
 @trace(agent_id="remediation_engineer")
 def rollback_k8s_deployment_tool(deployment_name: str) -> dict[str, str | bool]:
     """

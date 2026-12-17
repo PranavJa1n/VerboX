@@ -7,9 +7,11 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 from pydantic import BaseModel, Field
 
+
 def _strip_mongo_id(doc: Dict[str, Any]) -> Dict[str, Any]:
     doc.pop("_id", None)
     return doc
+
 
 class ReviewerVerdict(str, Enum):
     AGREE = "agree"
@@ -22,7 +24,7 @@ class ReviewerVerdict(str, Enum):
         for member in cls:
             if member.value == cleaned:
                 return member
-        return cls.DISAGREE
+        raise ValueError("Invalid review verdict")
 
 
 class HumanLabel(BaseModel):
@@ -65,7 +67,11 @@ class HumanFeedbackLoop:
         label_id: Optional[str] = None,
         username: Optional[str] = None,
     ) -> HumanLabel:
-        v_enum = reviewer_verdict if isinstance(reviewer_verdict, ReviewerVerdict) else ReviewerVerdict.parse(reviewer_verdict)
+        v_enum = (
+            reviewer_verdict
+            if isinstance(reviewer_verdict, ReviewerVerdict)
+            else ReviewerVerdict.parse(reviewer_verdict)
+        )
         label = HumanLabel(
             label_id=label_id or f"hl_{uuid.uuid4().hex[:8]}",
             verdict_id=verdict_id,
@@ -82,7 +88,9 @@ class HumanFeedbackLoop:
             self._labels[label.label_id] = doc
         return label
 
-    async def get_labels_for_verdict(self, verdict_id: str, username: Optional[str] = None) -> List[Dict[str, Any]]:
+    async def get_labels_for_verdict(
+        self, verdict_id: str, username: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
         if self.mongo and hasattr(self.mongo, "db"):
             query: Dict[str, Any] = {"verdict_id": verdict_id}
             if username:
@@ -117,7 +125,9 @@ class HumanFeedbackLoop:
             if project and project.strip().lower() not in ("", "all"):
                 norm = project.strip().lower()
                 if norm == "default":
-                    query = {"$and": [query, {"$or": [{"project": "default"}, {"project": {"$exists": False}}]}]}
+                    query = {
+                        "$and": [query, {"$or": [{"project": "default"}, {"project": {"$exists": False}}]}]
+                    }
                 else:
                     query["project"] = norm
             cursor = self.mongo.verdicts.find(query).limit(limit)
@@ -148,7 +158,14 @@ class HumanFeedbackLoop:
             return False
         span = None
         if self.mongo and hasattr(self.mongo, "traces"):
-            span = await self.mongo.traces.find_one({"span_id" : span_id})
+            span = await self.mongo.traces.find_one(
+                {
+                    "span_id": span_id,
+                    "username": verdict.get("username"),
+                    "trace_id": verdict.get("trace_id"),
+                    "project": verdict.get("project"),
+                }
+            )
         else:
             trace_id = verdict.get("trace_id")
             for s in self._traces.get(trace_id, []):
@@ -173,7 +190,9 @@ class HumanFeedbackLoop:
         tid = verdict.get("trace_id")
         spans = []
         if self.mongo and hasattr(self.mongo, "get_spans_by_trace"):
-            spans = await self.mongo.get_spans_by_trace(tid, username=username)
+            spans = await self.mongo.get_spans_by_trace(
+                tid, username=username, project=verdict.get("project", "default")
+            )
         elif self.mongo and hasattr(self.mongo, "traces"):
             span_q: Dict[str, Any] = {"trace_id": tid}
             if username:
@@ -219,12 +238,16 @@ class HumanFeedbackLoop:
 
         clusters = []
         for cat, items in buckets.items():
-            clusters.append({
-                "cluster_id": cat,
-                "count": len(items),
-                "verdict_ids": [i["label"].get("verdict_id") for i in items],
-                "sample_notes": [i["label"].get("correction_note") for i in items if i["label"].get("correction_note")][:3],
-            })
+            clusters.append(
+                {
+                    "cluster_id": cat,
+                    "count": len(items),
+                    "verdict_ids": [i["label"].get("verdict_id") for i in items],
+                    "sample_notes": [
+                        i["label"].get("correction_note") for i in items if i["label"].get("correction_note")
+                    ][:3],
+                }
+            )
         clusters.sort(key=lambda c: c["count"], reverse=True)
         return clusters
 
@@ -251,7 +274,7 @@ class HumanFeedbackLoop:
                     f"  Args: {span.get('tool_arguments', {})}\n"
                     f"  Judge: {reason}\n"
                     f"  Human Correction: {note}\n"
-                    f"  Correct Output: CLEAN"
+                    f"  Reconsider only when the same context is present."
                 )
         return examples
 

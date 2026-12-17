@@ -1,88 +1,95 @@
-from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, EmailStr, Field, field_validator
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from backend.auth.deps import get_current_user
-from backend.auth.security import (
-    create_access_token,
-    generate_api_key,
-    hash_password,
-    verify_password,
-)
+from backend.auth.security import decode_access_token
+from backend.auth.security import create_access_token, generate_api_key, hash_password, verify_password
+from backend.billing import new_account, now
 from backend.mongo_util.mongo_client import mongo_client
 
 router = APIRouter()
+# Equal bcrypt work even when the identifier is unknown.
+DUMMY_HASH = hash_password("unusable")
 
 
-class SignupRequest(BaseModel):
-    username: str = Field(..., min_length=2, max_length=40)
-    email: str = Field(..., min_length=3)
-    password: str = Field(..., min_length=6)
+class Credentials(BaseModel):
+    password: str = Field(min_length=1, max_length=72)
+
+    @field_validator("password")
+    @classmethod
+    def bcrypt_length(cls, value):
+        if len(value.encode()) > 72:
+            raise ValueError("Password exceeds 72 bytes")
+        return value
 
 
-class LoginRequest(BaseModel):
-    identifier: str = Field(..., description="Username or email")
-    password: str
+class SignupRequest(Credentials):
+    username: str = Field(min_length=2, max_length=40, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+    email: EmailStr = Field(max_length=254)
+    password: str = Field(min_length=12, max_length=72)
 
 
-@router.post("/signup", status_code=status.HTTP_201_CREATED)
-async def signup(req: SignupRequest):
-    username = req.username.strip().lower()
-    email = req.email.strip().lower()
+class LoginRequest(Credentials):
+    identifier: str = Field(min_length=1, max_length=254)
 
-    existing = await mongo_client.users.find_one(
-        {"$or": [{"username": username}, {"email": email}]}
+
+async def throttle(scope: str, key: str, limit: int):
+    at = now()
+    bucket = int(at.timestamp()) // 900
+    digest = sha256(key.encode()).hexdigest()
+    row = await mongo_client.db.auth_limits.find_one_and_update(
+        {"_id": f"{scope}:{bucket}:{digest}"},
+        {"$inc": {"attempts": 1}, "$setOnInsert": {"expires": at + timedelta(minutes=30)}},
+        upsert=True,
+        return_document=ReturnDocument.AFTER,
     )
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Username or email already registered",
-        )
+    if row["attempts"] > limit:
+        raise HTTPException(429, "Too many attempts. Try again in 15 minutes.")
 
-    user_doc = {
-        "username": username,
-        "email": email,
-        "password_hash": hash_password(req.password),
-        "api_key_hash": None,
-        "api_key_prefix": None,
-        "created_at": datetime.now(timezone.utc),
-    }
-    await mongo_client.users.insert_one(user_doc)
 
-    token = create_access_token(username=username, email=email)
+def session(user):
     return {
-        "access_token": token,
+        "access_token": create_access_token(user["username"], str(user["_id"])),
         "token_type": "bearer",
-        "user": {
-            "username": username,
-            "email": email,
-            "api_key_prefix": None,
-        },
+        "user": {key: user.get(key) for key in ("username", "email", "api_key_prefix", "credits")},
     }
+
+
+@router.post("/signup", status_code=201)
+async def signup(req: SignupRequest, request: Request):
+    await throttle("signup", request.client.host if request.client else "unknown", 20)
+    user = {
+        "username": req.username.lower(),
+        "email": req.email.lower(),
+        "password_hash": await run_in_threadpool(hash_password, req.password),
+        "created_at": now(),
+        **new_account(),
+    }
+    try:
+        await mongo_client.users.insert_one(user)
+    except DuplicateKeyError:
+        raise HTTPException(409, "Username or email already registered")
+    return session(user)
 
 
 @router.post("/login")
-async def login(req: LoginRequest):
+async def login(req: LoginRequest, request: Request):
     ident = req.identifier.strip().lower()
-    user = await mongo_client.users.find_one(
-        {"$or": [{"username": ident}, {"email": ident}]}
+    await throttle("login", ident, 12)
+    await throttle("source", request.client.host if request.client else "unknown", 120)
+    user = await mongo_client.users.find_one({"$or": [{"username": ident}, {"email": ident}]})
+    matches = await run_in_threadpool(
+        verify_password, req.password, user["password_hash"] if user else DUMMY_HASH
     )
-    if not user or not verify_password(req.password, user["password_hash"]):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid credentials",
-        )
-
-    token = create_access_token(username=user["username"], email=user["email"])
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user": {
-            "username": user["username"],
-            "email": user["email"],
-            "api_key_prefix": user.get("api_key_prefix"),
-        },
-    }
+    if not user or not matches:
+        raise HTTPException(401, "Invalid credentials")
+    return session(user)
 
 
 @router.get("/me")
@@ -97,7 +104,26 @@ async def create_or_rotate_api_key(user: dict = Depends(get_current_user)):
         {"username": user["username"]},
         {"$set": {"api_key_hash": key_hash, "api_key_prefix": prefix}},
     )
-    return {
-        "api_key": raw_key,
-        "api_key_prefix": prefix,
-    }
+    return {"api_key": raw_key, "api_key_prefix": prefix}
+
+
+@router.post("/policy-key")
+async def create_policy_key(user: dict = Depends(get_current_user)):
+    raw, digest, prefix = generate_api_key()
+    await mongo_client.users.update_one(
+        {"username": user["username"]},
+        {"$set": {"policy_key_hash": digest, "policy_key_prefix": prefix}},
+    )
+    return {"api_key": raw, "api_key_prefix": prefix}
+
+
+@router.post("/logout")
+async def logout(request: Request, user: dict = Depends(get_current_user)):
+    token = request.headers["authorization"].split(" ", 1)[1].strip()
+    payload = decode_access_token(token)
+    await mongo_client.db.revoked_sessions.update_one(
+        {"_id": payload["jti"]},
+        {"$setOnInsert": {"expires": datetime.fromtimestamp(payload["exp"], timezone.utc)}},
+        upsert=True,
+    )
+    return {"ok": True}

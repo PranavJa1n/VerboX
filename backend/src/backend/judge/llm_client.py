@@ -1,21 +1,34 @@
-from langchain.agents import create_agent
-from langchain_openai import AzureChatOpenAI
 import os
-from pydantic import BaseModel, Field
-from backend.core.config import load_central_env
+from functools import lru_cache
+
+from openai import AzureOpenAI
+from backend.judge.prompt import JUDGE_SYSTEM_PROMPT
 from backend.judge.schema import VerdictOutput
 
-load_central_env()
 
-model = AzureChatOpenAI(
-    azure_deployment='gpt-4o',
-    api_version="2025-01-01-preview",
-    azure_endpoint='https://inreal1907.openai.azure.com/',
-    api_key=os.getenv('AZURE_OPENAI_API_KEY_JD'),
-    temperature = 0
-)
+@lru_cache
+def client():
+    return AzureOpenAI(
+        api_version="2025-01-01-preview",
+        azure_endpoint=os.environ["AZURE_OPENAI_ENDPOINT"],
+        api_key=os.environ["AZURE_OPENAI_API_KEY_JD"],
+        timeout=40,
+        max_retries=1,
+    )
 
-sturctured_model = model.with_structured_output(VerdictOutput)
 
 def judge(prompt: str) -> VerdictOutput:
-    return sturctured_model.invoke(prompt)
+    response = client().chat.completions.parse(
+        model=os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-4o"),
+        messages=[
+            {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ],
+        temperature=0,
+        max_tokens=1024,
+        response_format=VerdictOutput,
+    )
+    verdict = response.choices[0].message.parsed
+    if verdict is None:
+        raise ValueError("No structured audit returned")
+    return verdict

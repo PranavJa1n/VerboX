@@ -1,4 +1,6 @@
 import logging
+import os
+from urllib.parse import quote
 import requests
 from verbox.core.config import config
 
@@ -19,51 +21,36 @@ def check_evaluation(
     arguments: dict,
     api_key: str | None = None,
     project: str | None = None,
+    approval_id: str | None = None,
+    cacheable: bool = False,
 ) -> dict:
-    """
-    Calls POST /evaluate with X-API-Key. Returns a dict with action/reason/cached_result.
-    If API key is missing/invalid (401), logs a warning and allows the normal tool to run.
-    """
+    """Only a valid decision from the control plane can authorize execution."""
     resolved_key = _resolve_api_key(api_key)
     if not resolved_key:
-        logger.warning("VerboX api_key is empty - skipping guardrail, allowing '%s'", tool_name)
-        return {
-            "action": "allow",
-            "reason": "Missing api_key - VerboX skipped, normal execution continued",
-            "cached_result": None,
-        }
-
-    url = f"{config.backend_base_url}/evaluate/"
+        return {"action": "block", "reason": "Missing VerboX API key."}
     payload = {
         "agent_id": agent_id,
         "tool_name": tool_name,
         "arguments": arguments,
-        "policy": "system_defaults",
         "project": _resolve_project(project),
+        "approval_id": approval_id,
+        "cacheable": cacheable,
     }
-    headers = {"X-API-Key": resolved_key}
-
     try:
-        response = requests.post(url=url, json=payload, headers=headers, timeout=config.timeout_seconds)
-        if response.status_code == 401:
-            logger.warning("VerboX API key unauthorized (401) - skipping guardrail, allowing '%s'", tool_name)
-            return {
-                "action": "allow",
-                "reason": "Invalid API key (401) - VerboX skipped, normal execution continued",
-                "cached_result": None,
-            }
-        response.raise_for_status()
-        return response.json()
-
-    except requests.RequestException as exc:
-        if config.fail_mode:
-            logger.warning("Verbox backend unreachable for /evaluate (%s) - fail open, allowing '%s'", exc, tool_name)
-            return {
-                "action": "allow",
-                "reason": f"verboX unreachable, failed open: {exc}",
-                "cached_result": None,
-            }
-        raise
+        response = requests.post(
+            url=f"{config.backend_base_url}/evaluate/",
+            json=payload,
+            headers={"X-API-Key": resolved_key},
+            timeout=config.timeout_seconds,
+            allow_redirects=False,
+        )
+        if response.status_code == 200:
+            data = response.json()
+            if isinstance(data, dict) and data.get("action") in ("allow", "block", "cache_hit"):
+                return data
+    except (requests.RequestException, ValueError, TypeError):
+        logger.warning("VerboX evaluation unavailable")
+    return {"action": "block", "reason": "No valid VerboX decision. Check credentials and service health."}
 
 
 def send_trace(span: dict, api_key: str | None = None, project: str | None = None) -> dict | None:
@@ -80,7 +67,9 @@ def send_trace(span: dict, api_key: str | None = None, project: str | None = Non
     headers = {"X-API-Key": resolved_key}
 
     try:
-        response = requests.post(url=url, json=payload, headers=headers, timeout=config.timeout_seconds)
+        response = requests.post(
+            url=url, json=payload, headers=headers, timeout=config.timeout_seconds, allow_redirects=False
+        )
         if response.status_code == 401:
             logger.warning("VerboX API key unauthorized (401) - trace dropped")
             return None
@@ -101,12 +90,14 @@ def complete_trace(trace_id: str, api_key: str | None = None, project: str | Non
         logger.warning("VerboX api_key is empty - complete_trace skipped")
         return None
 
-    url = f"{config.backend_base_url}/traces/{trace_id}/complete"
+    url = f"{config.backend_base_url}/traces/{quote(trace_id, safe='')}/complete"
     headers = {"X-API-Key": resolved_key}
     params = {"project": _resolve_project(project)}
 
     try:
-        response = requests.post(url=url, headers=headers, params=params, timeout=config.timeout_seconds)
+        response = requests.post(
+            url=url, headers=headers, params=params, timeout=config.timeout_seconds, allow_redirects=False
+        )
         if response.status_code == 401:
             logger.warning("VerboX API key unauthorized (401) - complete_trace skipped")
             return None
@@ -122,18 +113,34 @@ def push_policies(rules: list[dict], api_key: str | None = None, project: str | 
     """
     Uploads policy rules for the project to PUT /projects/{project}/rules.
     """
-    resolved_key = _resolve_api_key(api_key)
+    resolved_key = (api_key or os.getenv("VERBOX_POLICY_KEY", "")).strip()
     if not resolved_key:
-        raise RuntimeError("Missing VERBOX_KEY in .env or api_key argument.")
+        raise RuntimeError("Missing VERBOX_POLICY_KEY in .env or api_key argument.")
 
     resolved_project = _resolve_project(project)
-    url = f"{config.backend_base_url}/projects/{resolved_project}/rules"
+    url = f"{config.backend_base_url}/projects/{quote(resolved_project, safe='')}/rules"
     headers = {"X-API-Key": resolved_key, "Content-Type": "application/json"}
     response = requests.put(
         url=url,
         json={"rules": rules},
         headers=headers,
+        allow_redirects=False,
         timeout=max(config.timeout_seconds, 15.0),
     )
     response.raise_for_status()
     return response.json()
+
+
+def approval_status(approval_id: str, api_key: str | None = None) -> str:
+    """Read status only. An approved action must still pass evaluation on retry."""
+    key = _resolve_api_key(api_key)
+    if not key:
+        raise ValueError("Missing VerboX API key.")
+    response = requests.get(
+        f"{config.backend_base_url}/approvals/{quote(approval_id, safe='')}",
+        headers={"X-API-Key": key},
+        timeout=config.timeout_seconds,
+        allow_redirects=False,
+    )
+    response.raise_for_status()
+    return response.json()["status"]

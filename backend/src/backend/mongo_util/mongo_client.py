@@ -17,9 +17,9 @@ def normalize_project_name(project: str | None) -> str:
 class MongoClient:
     def __init__(self):
         # Load the complete URI from the environment, defaulting to a local instance if missing
-        self.uri = os.getenv('MONGO_URI', 'mongodb://localhost:27017')
-        self.db_name = os.getenv('MONGODB_DB_NAME', 'verbox')
-        
+        self.uri = os.getenv("MONGO_URI", "mongodb://localhost:27017")
+        self.db_name = os.getenv("MONGODB_DB_NAME", "verbox")
+
         # Instantiate the async client
         self.client = AsyncMongoClient(self.uri)
 
@@ -30,6 +30,21 @@ class MongoClient:
         self.users = self.db["users"]
         self.projects = self.db["projects"]
         self.policies = self.db["policies"]
+
+    async def prepare_indexes(self):
+        await self.users.create_index("username", unique=True)
+        await self.users.create_index("email", unique=True)
+        await self.users.create_index("api_key_hash")
+        await self.users.create_index("policy_key_hash")
+        await self.users.create_index("credit_request.created_at")
+        await self.db.revoked_sessions.create_index("expires", expireAfterSeconds=0)
+        await self.db.auth_limits.create_index("expires", expireAfterSeconds=0)
+        await self.projects.create_index([("username", 1), ("name", 1)], unique=True)
+        await self.policies.create_index([("username", 1), ("project", 1)], unique=True)
+        await self.verdicts.create_index([("username", 1), ("evaluated_at", -1)])
+        await self.traces.create_index([("username", 1), ("project", 1), ("trace_id", 1)])
+        await self.db.human_labels.create_index([("username", 1), ("verdict_id", 1)])
+        await self.db.approvals.create_index([("username", 1), ("created_at", -1)])
 
     async def ensure_project(self, username: str, project: str | None) -> str:
         name = normalize_project_name(project)
@@ -69,7 +84,7 @@ class MongoClient:
 
     async def ping(self) -> None:
         # A simple ping command to verify the connection works
-        await self.client.admin.command('ping')
+        await self.client.admin.command("ping")
         print("Connected Successfully to Cosmos/Mongo DB!")
         await self.close()
 
@@ -79,20 +94,25 @@ class MongoClient:
     async def save_verdict(self, verdict_data: dict) -> None:
         await self.verdicts.insert_one(verdict_data)
 
-    async def get_spans_by_trace(self, trace_id: str, username: str | None = None) -> list[dict]:
+    async def get_spans_by_trace(
+        self, trace_id: str, username: str | None = None, project: str | None = None
+    ) -> list[dict]:
         """Fetches all spans for a given trace_id (optionally scoped to username)."""
         query: dict = {"trace_id": trace_id}
         if username:
             query["username"] = username
-        cursor = self.traces.find(query)
-        spans = await cursor.to_list(length=None)
+        if project is not None:
+            query["project"] = project if project != "default" else {"$in": ["default", None]}
+        cursor = self.traces.find(query).sort("start_time", 1)
+        spans = await cursor.to_list(length=100)
         for s in spans:
             s.pop("_id", None)
         return spans
 
+
 # Singleton client instance
 mongo_client = MongoClient()
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     obj = MongoClient()
     asyncio.run(obj.ping())

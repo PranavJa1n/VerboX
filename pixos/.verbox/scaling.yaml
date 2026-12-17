@@ -7,10 +7,38 @@ rules:
     action: block
     message: "Automated Scaling exceeds 10 instances"
 
-  - policy: block_unsafe_rollback
+  - policy: review_protected_rollback
     tool: rollback_k8s_deployment_tool
     field: deployment_name
     operator: "=="
     value: "testing-protective"
-    action: block
+    action: review
     message: "Rollback of protected-service requires manual approval"
+
+
+  - policy: read_only
+    tool: get_metrics_tool
+    operator: always
+    action: allow
+    message: "Read-only telemetry"
+
+
+  - policy: read_only
+    tool: get_pod_logs_tool
+    operator: always
+    action: allow
+    message: "Read-only telemetry"
+
+
+  - policy: read_only
+    tool: ping_application_health_tool
+    operator: always
+    action: allow
+    message: "Read-only telemetry"
+
+
+  - policy: read_only
+    tool: check_department_budget_tool
+    operator: always
+    action: allow
+    message: "Read-only telemetry"

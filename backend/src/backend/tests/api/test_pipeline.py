@@ -1,106 +1,322 @@
+"""Isolated MongoDB integration suite. No production database, live LLM or external Redis."""
+
+import asyncio
+import hmac
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from uuid import uuid4
+
+import fakeredis
 import pytest
 from fastapi.testclient import TestClient
-from datetime import datetime, timezone
-from unittest.mock import patch, MagicMock
-# Adjust this import based on where your FastAPI 'app' instance is defined
-from backend.main import app 
-from backend.dedup.redis_client import RedisClient
+from pymongo import MongoClient
 
-client = TestClient(app)
+from backend.api.routes import traces, evaluate
+from backend.auth.security import hash_api_key
+from backend.judge.schema import Verdict, Flag
+from backend.main import app
 
-@pytest.fixture(autouse=True)
-def mock_external_services():
-    """
-    Testing live Redis and live Cosmos DB.
-    Mocking the Tier 2 LLM Judge to return a valid dummy dictionary.
-    """
-    with patch("backend.api.routes.traces.evaluate") as mock_eval:
-        # Create a mock verdict that mimics a Pydantic model's behavior
-        dummy_verdict = MagicMock()
-        dummy_verdict.model_dump.return_value = {
-            "is_contradiction": False,
-            "severity": 0.0,
-            "reasoning": "Mocked test verdict"
-        }
-        
-        # Force the evaluate function to return our dummy verdict
-        mock_eval.return_value = dummy_verdict
-        
-        yield
+BASE = "/api/v1"
 
-@pytest.fixture(autouse=True)
-def clean_redis():
-    """Fixture to violently flush the Redis database before and after each test."""
-    redis = RedisClient()
-    
-    # 1. Wipe before the test starts
-    redis.conn.flushdb() 
-    
-    yield # The test runs here
-    
-    # 2. Wipe after the test finishes to leave a clean environment
-    redis.conn.flushdb()
 
-def test_full_agent_lifecycle_cache_hit():
-    """
-    Simulates Agent 1 claiming and executing a tool, followed by Agent 2 
-    requesting the same tool and receiving the cached result.
-    """
-    
-    # ---------------------------------------------------------
-    # STEP 1: Agent 1 requests to run the tool (The Iron Gate)
-    # ---------------------------------------------------------
-    evaluate_payload = {
-        "agent_id": "agent_1",
-        "tool_name": "get_metrics_tool",
-        "arguments": {"instance_id": "i-60b3df663fbfa6f00"},
-        "policy": "system_defaults"
+@pytest.fixture(scope="module")
+def client():
+    uri, name = os.environ["MONGO_URI"], os.environ["MONGODB_DB_NAME"]
+    assert uri.startswith("mongodb://127.0.0.1:") and name.startswith("test_verbox_")
+    with MongoClient(uri, serverSelectionTimeoutMS=2500) as db:
+        with TestClient(app) as c:
+            c.db = db[name]
+            yield c
+        db.drop_database(name)
+
+
+def register(client, name):
+    body = {"username": name, "email": name + "@example.org", "password": "test-password-123"}
+    r = client.post(BASE + "/auth/signup", json=body)
+    assert r.status_code == 201 and r.json()["user"]["credits"] == 50
+    return {"Authorization": "Bearer " + r.json()["access_token"]}
+
+
+def generate(client, session, kind="api"):
+    result = client.post(BASE + "/auth/" + kind + "-key", headers=session)
+    assert result.status_code == 200
+    return {"X-API-Key": result.json()["api_key"]}
+
+
+def test_runtime_key_migration(client, monkeypatch):
+    session = register(client, "migrating")
+    old = generate(client, session)
+    raw = old["X-API-Key"]
+    route = BASE + "/projects/ops/rules"
+    prior_digest = hmac.digest(b"test-previous-pepper", raw.encode(), "sha256").hex()
+    account = {"username": "migrating"}
+    client.db.users.update_one(account, {"$set": {"api_key_hash": prior_digest}})
+    monkeypatch.setenv("PREVIOUS_API_KEY_PEPPER", "test-previous-pepper")
+    monkeypatch.setenv("KEY_MIGRATION_UNTIL", str(int(time.time()) - 1))
+    assert client.get(route, headers=old).status_code == 401
+    monkeypatch.setenv("KEY_MIGRATION_UNTIL", str(int(time.time()) + 600))
+    assert client.get(route, headers=old).status_code == 200
+    assert client.db.users.find_one(account)["api_key_hash"] == hash_api_key(raw)
+    monkeypatch.delenv("KEY_MIGRATION_UNTIL")
+    assert client.get(route, headers=old).status_code == 200
+    generate(client, session)
+    monkeypatch.setenv("KEY_MIGRATION_UNTIL", str(int(time.time()) + 600))
+    assert client.get(route, headers=old).status_code == 401
+
+
+def test_auth_and_credit_requests(client, monkeypatch):
+    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get(BASE + "/billing").status_code == 401
+    bad = client.post(BASE + "/auth/signup", json={"username": "  ", "password": "short"})
+    assert bad.status_code == 422 and "short" not in bad.text
+    user = register(client, "buyer")
+    admin = register(client, "operator")
+    duplicate = client.post(
+        BASE + "/auth/signup",
+        json={
+            "username": "BUYER",
+            "password": "test-password-123",
+            "email": "another@example.org",
+        },
+    )
+    assert duplicate.status_code == 409
+    monkeypatch.setenv(
+        "VERBOX_ADMIN_USER_IDS", str(client.db.users.find_one({"username": "operator"})["_id"])
+    )
+    base = BASE + "/billing"
+    assert client.get(base + "/admin", headers=user).status_code == 403
+    for invalid in [
+        {"amount": -1},
+        {"amount": True},
+        {"amount": 3, "username": "operator"},
+        {"amount": 10, "kind": "student", "note": "  "},
+    ]:
+        assert client.post(base + "/requests", headers=user, json=invalid).status_code == 422
+    request = client.post(base + "/requests", headers=user, json={"amount": 120})
+    assert request.status_code == 201
+    assert client.post(base + "/requests", headers=user, json={"amount": 20}).status_code == 409
+    inbox = client.get(base + "/admin", headers=admin).json()["items"]
+    assert inbox[0]["email"] == "buyer@example.org"
+    path = base + "/admin/" + request.json()["id"]
+    body = {"amount": 95, "status": "granted"}
+    assert client.post(path, headers=user, json=body).status_code == 403
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: client.post(path, headers=admin, json=body).status_code, range(2)))
+    assert sorted(results) == [200, 409]
+    account = client.get(base, headers=user).json()
+    assert account["credits"] == 145 and len(account["credit_history"]) == 1
+    assert "password_hash" not in account and "credit_request" not in account
+    student = client.post(
+        base + "/requests",
+        headers=user,
+        json={
+            "kind": "student",
+            "amount": 10,
+            "note": "Class project",
+        },
+    ).json()
+    declined = client.post(
+        base + "/admin/" + student["id"],
+        headers=admin,
+        json={"amount": 0, "status": "declined", "note": "Please confirm enrollment"},
+    )
+    assert declined.status_code == 200 and client.get(base, headers=user).json()["credits"] == 145
+
+
+def test_approval_binding_rotation_and_replay(client):
+    user, other = register(client, "owner"), register(client, "stranger")
+    old = generate(client, user)
+    key = generate(client, user)
+    write = generate(client, user, "policy")
+    rule = {
+        "policy": "scale",
+        "tool": "scale",
+        "operator": ">",
+        "field": "count",
+        "value": 4,
+        "action": "review",
+        "message": "Needs a reviewer",
     }
-    
-    response_1 = client.post("/api/v1/evaluate/", json=evaluate_payload) # Adjust prefix if needed
-    assert response_1.status_code == 200
-    data_1 = response_1.json()
-    
-    # Agent 1 should be allowed to execute (Cache Miss)
-    assert data_1["action"] == "allow"
-    assert data_1["cached_result"] is None
+    hard = {**rule, "action": "block", "value": 20}
+    url = BASE + "/projects/ops/rules"
+    assert client.put(url, headers=key, json={"rules": []}).status_code == 403
+    assert client.put(url, headers=write, json={"rules": [rule, hard]}).status_code == 200
+    action = {"agent_id": "ops", "tool_name": "scale", "arguments": {"count": 9}, "project": "ops"}
 
-    # ---------------------------------------------------------
-    # STEP 2: Agent 1 executes the tool locally, then sends the Trace
-    # ---------------------------------------------------------
-    mock_tool_result = {"cpu_util": 85.5, "memory_util": 90.1, "network_util": 45.0}
-    
-    trace_payload = {
-        "trace_id": "run_12345",
-        "span_id": "span_001",
-        "agent_id": "agent_1",
-        "gen_ai.operation.name": "tool_call",
-        "gen_ai.tool.name": "get_metrics_tool",
-        "gen_ai.tool.call.arguments": {"instance_id": "i-60b3df663fbfa6f00"},
-        "gen_ai.tool.call.result": mock_tool_result,
-        "start_time": datetime.now(timezone.utc).isoformat(),
-        "end_time": datetime.now(timezone.utc).isoformat()
+    def evaluate_action(**changes):
+        return client.post(BASE + "/evaluate/", headers=key, json={**action, **changes}).json()
+
+    assert client.post(BASE + "/evaluate/", headers=old, json=action).status_code == 401
+    assert evaluate_action(arguments={"count": 21})["approval_id"] is None
+    assert evaluate_action(arguments={"count": "wrong"})["action"] == "block"
+    call = evaluate_action()
+    assert call["action"] == "block"
+    approval = call["approval_id"]
+    endpoint = BASE + "/approvals/" + approval
+    accept = {"decision": "approved"}
+    assert client.get(BASE + "/approvals", headers=other).json()["pending"] == 0
+    assert client.post(endpoint, headers=other, json=accept).status_code == 409
+    assert evaluate_action(approval_id=approval)["action"] == "block"
+    assert client.post(endpoint, headers=user, json=accept).status_code == 200
+    assert client.post(endpoint, headers=user, json=accept).status_code == 409
+    assert evaluate_action(approval_id=approval, arguments={"count": 10})["action"] == "block"
+    assert evaluate_action(approval_id=approval, agent_id="different")["action"] == "block"
+    assert evaluate_action(approval_id=approval, project="other")["action"] == "block"
+    with ThreadPoolExecutor(2) as pool:
+        actions = list(pool.map(lambda _: evaluate_action(approval_id=approval)["action"], range(2)))
+    assert sorted(actions) == ["allow", "block"]
+    reject = evaluate_action()["approval_id"]
+    client.post(BASE + "/approvals/" + reject, headers=user, json={"decision": "rejected"})
+    assert evaluate_action(approval_id=reject)["action"] == "block"
+    expired = evaluate_action()["approval_id"]
+    client.db.approvals.update_one({"id": expired}, {"$set": {"expires_at": datetime(2020, 1, 1)}})
+    assert client.post(BASE + "/approvals/" + expired, headers=user, json=accept).status_code == 409
+    assert client.get(BASE + "/billing", headers=user).json()["credits"] == 50
+
+
+def test_trace_feedback_and_cache(client, monkeypatch):
+    user = register(client, "reviewer")
+    other = register(client, "observer")
+    key = generate(client, user)
+    assert (
+        client.post(
+            BASE + "/evaluate/", headers=key, json={"project": "a", "tool_name": "read", "agent_id": "agent"}
+        ).json()["action"]
+        == "block"
+    )
+    assert (
+        client.put(
+            BASE + "/projects/a/rules",
+            headers=user,
+            json={
+                "rules": [
+                    {
+                        "policy": "read",
+                        "tool": "read",
+                        "operator": "always",
+                        "action": "allow",
+                        "message": "OK",
+                    }
+                ]
+            },
+        ).status_code
+        == 200
+    )
+    cache = fakeredis.FakeRedis(decode_responses=True)
+    for route in (traces, evaluate):
+        monkeypatch.setattr(route.dedup_cache.client, "conn", cache)
+    seen = []
+
+    def audit(step):
+        seen.append(step["reviews"])
+        return Verdict(
+            verdict_id=uuid4().hex,
+            trace_id="same",
+            span_id=step["span_id"],
+            flags=[Flag(type="risky", severity=0.8, reason="Double check")],
+            judge_model="test",
+            prompt_version="v2",
+            evaluated_at=datetime.now(timezone.utc),
+        )
+
+    monkeypatch.setattr(traces, "evaluate", audit)
+    at = datetime.now(timezone.utc).isoformat()
+    intent = {"project": "a", "tool_name": "read", "arguments": {}, "agent_id": "agent", "cacheable": True}
+    span = {
+        "project": "a",
+        "trace_id": "same",
+        "span_id": "one",
+        "start_time": at,
+        "end_time": at,
+        "agent_id": "agent",
+        "tool_name": "read",
+        "tool_result": "ready",
+        "cacheable": True,
     }
 
-    # Note: FastAPI TestClient automatically awaits and finishes BackgroundTasks 
-    # before returning the response, making synchronous testing easy!
-    response_trace = client.post("/api/v1/traces/", json=trace_payload)
-    assert response_trace.status_code == 202
-    
-    # ---------------------------------------------------------
-    # STEP 3: Agent 2 requests the exact same tool
-    # ---------------------------------------------------------
-    evaluate_payload_2 = {
-        "agent_id": "agent_2", # Different agent
-        "tool_name": "get_metrics_tool",
-        "arguments": {"instance_id": "i-60b3df663fbfa6f00"}, # Exact same arguments
-        "policy": "system_defaults"
-    }
-    
-    response_2 = client.post("/api/v1/evaluate/", json=evaluate_payload_2)
-    assert response_2.status_code == 200
-    data_2 = response_2.json()
-    
-    # Agent 2 MUST be blocked by the cache and served the result from Agent 1
-    assert data_2["action"] == "cache_hit"
-    assert data_2["cached_result"] == mock_tool_result
+    def ingest(**changes):
+        return client.post(BASE + "/traces/", headers=key, json={**span, **changes})
+
+    assert client.post(BASE + "/evaluate/", headers=key, json=intent).json()["action"] == "allow"
+    assert ingest().status_code == 202 and ingest().json()["status"] == "duplicate"
+    assert client.post(BASE + "/evaluate/", headers=key, json=intent).json()["action"] == "cache_hit"
+    assert client.get(BASE + "/billing", headers=user).json()["credits"] == 49
+    stats = client.get(BASE + "/metrics/stats", headers=user).json()
+    assert stats["blocks"] == 1 and stats["saved"] == 1 and stats["pending"] == 1
+    feed = BASE + "/feedback/review"
+    item = client.get(feed, headers=user).json()["items"][0]
+    assert item["span_context"]["result"] == "ready"
+    assert client.get(feed + "?project=b", headers=user).json()["count"] == 0
+    path = BASE + "/feedback/label"
+    body = {"verdict_id": item["verdict_id"], "reviewer": "fake", "reviewer_verdict": "disagree"}
+    assert client.post(path, headers=user, json=body).status_code == 422
+    body["correction_note"] = "Read only"
+    assert client.post(path, headers=other, json=body).status_code == 404
+    assert client.post(path, headers=user, json=body).json()["reviewer"] == "reviewer"
+    assert client.post(path, headers=user, json=body).status_code == 409
+    assert client.get(feed, headers=user).json()["count"] == 0
+    assert client.get(feed + "?state=reviewed", headers=user).json()["count"] == 1
+    assert client.get(BASE + "/feedback/metrics", headers=user).json()["disagree"] == 1
+    ingest(span_id="two")
+    assert seen[-1][0]["correction_note"] == "Read only"
+    ingest(project="b")
+    assert seen[-1] == []
+    monkeypatch.setattr(traces, "evaluate", lambda _: 1 / 0)
+    ingest(span_id="fail")
+    assert client.get(BASE + "/billing", headers=user).json()["credits"] == 47
+    client.db.users.update_one({"username": "reviewer"}, {"$set": {"credits": 0}})
+    assert ingest(span_id="empty").status_code == 402
+    assert (
+        client.post(BASE + "/evaluate/", headers=key, json={**intent, "cacheable": False}).json()["action"]
+        == "allow"
+    )
+
+
+def test_comparisons_and_balance_race(client, monkeypatch):
+    user = register(client, "check")
+    key = generate(client, user)
+    at = datetime.now(timezone.utc)
+    for project in ("first", "second"):
+        client.db.traces.insert_one(
+            {
+                "username": "check",
+                "project": project,
+                "trace_id": "shared",
+                "span_id": "s",
+                "reasoning_snippet": project,
+                "start_time": at,
+            }
+        )
+
+    def candidates(claims):
+        assert claims == ["first"]
+        return [("a", "b")] * 15
+
+    monkeypatch.setattr(traces.contradiction_engine, "candidates", candidates)
+    monkeypatch.setattr(traces.contradiction_engine, "check_pairs", lambda pairs: [])
+    url = BASE + "/traces/shared/complete?project=first"
+    result = client.post(url, headers=key)
+    assert result.json()["credits"] == 8 and result.json()["limited"]
+    assert client.post(url, headers=key).json()["credits"] == 0
+    assert client.get(BASE + "/billing", headers=user).json()["credits"] == 42
+    from backend.billing import reserve, settle
+    from fastapi import HTTPException
+
+    async def race():
+        calls = [reserve("check", 30, "test", "x") for _ in range(2)]
+        results = await asyncio.gather(*calls, return_exceptions=True)
+        assert len([r for r in results if isinstance(r, HTTPException) and r.status_code == 402]) == 1
+        ticket = next(r for r in results if isinstance(r, str))
+        await asyncio.gather(*(settle("check", ticket, refund=True) for _ in range(2)))
+
+    client.portal.call(race)
+    assert client.get(BASE + "/billing", headers=user).json()["credits"] == 42
+
+
+def test_logout_revokes_bearer_token(client):
+    session = register(client, "logout")
+    assert client.get(BASE + "/auth/me", headers=session).status_code == 200
+    assert client.post(BASE + "/auth/logout", headers=session).status_code == 200
+    assert client.get(BASE + "/auth/me", headers=session).status_code == 401

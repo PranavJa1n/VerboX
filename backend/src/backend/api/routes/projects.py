@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from backend.auth.deps import get_current_user, get_username_from_jwt_or_api_key
+from backend.auth.deps import policy_writer, get_current_user, get_username_from_jwt_or_api_key
 from backend.mongo_util.mongo_client import mongo_client, normalize_project_name
 from backend.policy.schema import PolicyRule
 
@@ -14,7 +14,7 @@ class CreateProjectRequest(BaseModel):
 
 
 class UpsertProjectRulesRequest(BaseModel):
-    rules: list[dict] = Field(default_factory=list, description="List of YAML policy rule dicts")
+    rules: list[dict] = Field(max_length=200, description="List of YAML policy rule dicts")
 
 
 @router.get("")
@@ -56,11 +56,13 @@ async def create_project(req: CreateProjectRequest, user: dict = Depends(get_cur
         raise HTTPException(status_code=409, detail=f"Project '{name}' already exists")
 
     now = datetime.now(timezone.utc)
-    await mongo_client.projects.insert_one({
-        "username": username,
-        "name": name,
-        "created_at": now,
-    })
+    await mongo_client.projects.insert_one(
+        {
+            "username": username,
+            "name": name,
+            "created_at": now,
+        }
+    )
     return {"name": name, "created_at": now.isoformat()}
 
 
@@ -78,13 +80,15 @@ async def get_project_rules(
 async def put_project_rules(
     project: str,
     req: UpsertProjectRulesRequest,
-    username: str = Depends(get_username_from_jwt_or_api_key),
+    username: str = Depends(policy_writer),
 ):
     for rule_dict in req.rules:
         try:
             PolicyRule.form_dict(rule_dict)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid policy rule: {exc}") from exc
+            raise HTTPException(
+                status_code=400, detail="Invalid policy rule. Check action, operator and fields."
+            ) from exc
 
     name = await mongo_client.save_project_rules(username, project, req.rules)
     return {"project": name, "count": len(req.rules), "status": "updated"}

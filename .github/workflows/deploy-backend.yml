@@ -21,6 +21,11 @@ env:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
     steps:
       - uses: actions/checkout@v4
 
@@ -33,24 +38,14 @@ jobs:
       - name: Install backend dependencies
         working-directory: backend
         run: |
-          uv sync --frozen --no-dev
+          uv sync --frozen
           uv pip install --python .venv/bin/python https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
 
-      - name: Smoke test FastAPI app & /health endpoint
+      - name: Run isolated backend and SDK tests
         working-directory: backend
-        env:
-          AZURE_OPENAI_API_KEY_JD: ci-dummy-key
-          AZURE_OPENAI_API_KEY_CD: ci-dummy-key
-          REDIS_HOST: localhost
-          MONGO_URI: mongodb://localhost:27017
         run: |
-          uv run --no-sync python -c "
-          from fastapi.testclient import TestClient
-          from backend.main import app
-          resp = TestClient(app).get('/health')
-          assert resp.status_code == 200 and resp.json() == {'status': 'ok'}, resp.text
-          print('Smoke test passed:', resp.json())
-          "
+          .venv/bin/python -m pytest -q
+          PYTHONPATH=../sdk/src .venv/bin/python -m pytest -q ../sdk/tests
 
   build-and-deploy:
     needs: verify
@@ -97,7 +92,20 @@ jobs:
         run: |
           IMAGE_TAG="$(printf '%s\n' "${{ steps.meta.outputs.tags }}" | grep ':sha-' | head -n 1)"
           echo "Deploying ${IMAGE_TAG}"
+          # Allow in-place upgrades of active runtime keys until 2027-01-16 14:00 UTC.
+          # Subsequent releases also remove both temporary settings from the revision.
+          cutoff=1800108000
+          if (( $(date +%s) < cutoff )); then
+            migration=(PREVIOUS_API_KEY_PEPPER=secretref:verbox-old-pepper "KEY_MIGRATION_UNTIL=$cutoff")
+          else
+            migration=(--remove-env-vars PREVIOUS_API_KEY_PEPPER KEY_MIGRATION_UNTIL)
+          fi
           az containerapp update \
             --name "${AZURE_CONTAINER_APP_NAME}" \
             --resource-group "${AZURE_RESOURCE_GROUP}" \
-            --image "${IMAGE_TAG}"
+            --image "${IMAGE_TAG}" \
+            --revision-suffix "r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --output none \
+            --set-env-vars JWT_SECRET=secretref:verbox-jwt API_KEY_PEPPER=secretref:verbox-pepper \
+              AZURE_OPENAI_ENDPOINT=secretref:verbox-llm-url VERBOX_ADMIN_USER_IDS=secretref:verbox-admin \
+              REDIS_TLS=true "${migration[@]}"

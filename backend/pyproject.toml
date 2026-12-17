@@ -11,8 +11,6 @@ dependencies = [
     "asyncio>=4.0.0",
     "bcrypt>=5.0.0",
     "fastapi[standard]>=0.146.0",
-    "langchain>=1.4.2",
-    "langchain-openai>=1.6.4",
     "openai>=3.19.0",
     "pyjwt>=2.15.1",
     "pymongo>=4.19.0",
@@ -34,3 +32,6 @@ dev = [
     "fakeredis>=2.39.0",
     "pytest>=9.1.1",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["test", "src/backend/tests/api/test_pipeline.py"]
