@@ -372,14 +372,59 @@ button:disabled {
 }
 .wing-field:after {
   background: radial-gradient(ellipse at 50% 55%, #ff5f0022, transparent 70%);
-  animation: breathe 6s ease-in-out infinite alternate;
 }
-.wing-field canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-  filter: drop-shadow(0 0 16px #f9520025);
+.wing-pair {
+  position: absolute;
+  inset: 0;
+  background: url('./art/embers.png') center / contain no-repeat;
   transform: rotate(-9deg);
+  pointer-events: none;
+}
+/* Mirror a single pre-rendered wing. The hinge is at y = 289 in the 560-unit artwork. */
+.wing-pair::before,
+.wing-pair::after {
+  --side: 1;
+  content: '';
+  position: absolute;
+  inset: 0 0 0 50%;
+  background: url('./art/filament-wing.png') center / contain no-repeat;
+  transform-origin: left 51.6%;
+  transform: scaleX(var(--side));
+}
+.wing-pair::before {
+  --side: -1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wing-pair::before,
+  .wing-pair::after {
+    animation: wing-beat 3.6s cubic-bezier(0.42, 0, 0.38, 1) infinite paused;
+  }
+  .wing-field::after {
+    animation: breathe 6s ease-in-out infinite alternate paused;
+  }
+  .wing-field[data-flying] .wing-pair::before,
+  .wing-field[data-flying] .wing-pair::after,
+  .wing-field[data-flying]::after {
+    animation-play-state: running;
+  }
+}
+/* A deep fold, a softer second beat, then a glide with the wings open. */
+@keyframes wing-beat {
+  0%,
+  25%,
+  55%,
+  100% {
+    transform: scaleX(var(--side)) perspective(1500px) rotateY(0deg) rotateZ(0deg);
+  }
+  12% {
+    transform: scaleX(var(--side)) perspective(1500px) rotateY(-63deg) rotateZ(-4deg);
+  }
+  38% {
+    transform: scaleX(var(--side)) perspective(1500px) rotateY(-47deg) rotateZ(-3deg);
+  }
+  78% {
+    transform: scaleX(var(--side)) perspective(1500px) rotateY(-13deg) rotateZ(-1deg);
+  }
 }
 .wing-field i {
   position: absolute;
@@ -776,6 +821,10 @@ button:disabled {
     translate: -50%;
     margin: 2px 0 5px;
   }
+  .wing-pair::before,
+  .wing-pair::after {
+    background-image: url('./art/filament-wing-small.png');
+  }
   .play-title {
     padding: 20px;
     gap: 8px;
@@ -838,9 +887,6 @@ button:disabled {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wing-field:after {
-    animation: none;
-  }
   .vx-btn {
     transition: none;
   }
