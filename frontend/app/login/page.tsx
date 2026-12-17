@@ -1,17 +1,16 @@
-import type { Metadata } from 'next';
 import LoginClient from './LoginClient';
+export const metadata = { title: 'Access your workspace | VerboX', robots: { index: false } };
 
-export const dynamic = 'force-dynamic';
-
-export const metadata: Metadata = {
-  title: 'Log In / Sign Up — VerboX',
-  alternates: {
-    canonical: '/',
-  },
-};
-
-export default function LoginPage() {
-  const docsUrl = process.env.DOCS_URL || '#';
-
-  return <LoginClient docsUrl={docsUrl} aboutUrl="/about" />;
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mode?: string; next?: string }>;
+}) {
+  const { mode, next } = await searchParams;
+  return (
+    <LoginClient
+      signup={mode === 'signup'}
+      destination={next === 'student' ? '/billing?student=1' : next === 'billing' ? '/billing' : '/'}
+    />
+  );
 }

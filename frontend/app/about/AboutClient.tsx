@@ -1,12 +1,7 @@
 'use client';
 
-import Link from 'next/link';
+import { PublicNav, PublicFooter } from '@/components/PublicNav';
 import type { ReactNode } from 'react';
-
-interface AboutClientProps {
-  docsUrl: string;
-  initialIndex?: number;
-}
 
 function JumpingBotScene() {
   return (
@@ -201,48 +196,15 @@ const TEAM: {
   },
 ];
 
-export default function AboutClient({ docsUrl }: AboutClientProps) {
+export default function AboutClient() {
   return (
-    <div className="min-h-screen flex flex-col bg-black font-sans text-slate-100 w-full items-center justify-between overflow-x-hidden relative">
+    <div className="vx-public min-h-screen flex flex-col bg-black font-sans text-slate-100 w-full items-center justify-between overflow-x-hidden relative">
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 top-0 h-[520px] bg-[radial-gradient(ellipse_at_top,rgba(242,87,41,0.16),transparent_65%)]"
       />
 
-      {/* NAV matching Login/SignIn */}
-      <nav className="bg-black/85 backdrop-blur w-[92%] md:w-[90%] my-4 md:my-8 sticky top-3 md:top-6 z-20 border border-white/80 rounded-br-2xl rounded-tl-2xl text-orange-100 px-4 md:px-8">
-        <div className="flex items-center justify-between gap-3 h-16 md:h-20">
-          <Link href="/login" className="flex items-center shrink-0">
-            <img src="/logo.png" alt="logo" className="h-8 md:h-10 w-auto" />
-            <p className="text-xl md:text-2xl mx-1 font-semibold tracking-tight">verboX</p>
-          </Link>
-
-          <div className="hidden md:block border border-white/80 h-12" />
-          <ul className="hidden md:flex justify-around flex-1 max-w-md mx-auto text-base">
-            <li>
-              <a href={docsUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                Docs
-              </a>
-            </li>
-            <li>
-              <Link href="/about" className="underline text-white">
-                About Us
-              </Link>
-            </li>
-          </ul>
-          <div className="hidden md:block border border-white/80 h-12" />
-
-          <div className="flex items-center shrink-0">
-            <Link
-              href="/login"
-              className="border border-white/80 rounded-br-lg h-9 px-4 flex items-center whitespace-nowrap mx-1 md:mx-2 text-sm md:text-base bg-orange-100 text-black font-medium hover:bg-orange-200 transition"
-            >
-              Get Started
-            </Link>
-          </div>
-        </div>
-      </nav>
-
+      <PublicNav/>
       {/* MAIN */}
       <main className="flex-1 w-[92%] md:w-[90%] max-w-6xl py-8 md:py-12 space-y-14 z-10">
         {/* Hero */}
@@ -302,51 +264,7 @@ export default function AboutClient({ docsUrl }: AboutClientProps) {
       </main>
 
       {/* FOOTER */}
-      <footer className="w-full border-t border-white/15 bg-zinc-950 text-slate-300 mt-10">
-        <div className="max-w-6xl mx-auto px-6 py-14 space-y-10">
-          <div className="flex flex-col md:flex-row justify-between gap-10">
-            <div className="space-y-3 max-w-md">
-              <div className="flex items-center gap-3 text-white">
-                <img src="/logo.png" alt="logo" className="h-8 w-auto" />
-                <span className="font-semibold text-xl">VerboX</span>
-              </div>
-              <p className="text-base text-slate-400 leading-relaxed">
-                The behavioral governance &amp; policy-as-code engine for AI agents. Evaluate, deduplicate, and audit tool calls in real time.
-              </p>
-            </div>
-
-            <div className="space-y-3 md:text-right">
-              <h4 className="text-base font-semibold text-white">Resources</h4>
-              <ul className="space-y-2.5 text-base">
-                <li>
-                  <a href="https://pypi.org/project/verbox/" target="_blank" rel="noopener noreferrer" className="hover:text-orange-100 transition">
-                    PyPI Package (verbox)
-                  </a>
-                </li>
-                <li>
-                  <a href={docsUrl} target="_blank" rel="noopener noreferrer" className="hover:text-orange-100 transition">
-                    SDK &amp; API Documentation
-                  </a>
-                </li>
-                <li>
-                  <Link href="/about" className="hover:text-orange-100 transition">
-                    About Us
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/login" className="hover:text-orange-100 transition">
-                    Control Plane Login
-                  </Link>
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="border-t border-white/10 pt-6 text-center text-sm sm:text-base text-slate-400">
-            © 2026 VerboX. Built by Akshat Gupta, Madhav Garg &amp; Pranav Jain.
-          </div>
-        </div>
-      </footer>
+      <PublicFooter/>
     </div>
   );
 }

@@ -2,194 +2,197 @@
 
 import { useState } from 'react';
 import { useDashboard } from '@/lib/dashboard-store';
-import { useFlash } from '@/lib/use-flash';
+import { api, errorMessage, utc } from '@/lib/api';
 
 export default function HitlQueue() {
-  const { state, submitLabel } = useDashboard();
-  const pendingFlash = useFlash(state.stats.pending);
+  const { state, reviewed, setReviewed, refresh } = useDashboard();
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [submittingId, setSubmittingId] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState('');
+  const [error, setError] = useState('');
+  const { approvals, stats, reviewFeed, agreementMetrics: metrics } = state;
+  const requests = reviewed ? approvals?.history : approvals?.items;
 
-  const handleLabel = async (id: string, verdict: 'agree' | 'disagree' | 'partially_correct') => {
-    setSubmittingId(id);
-    setErrorMsg(null);
-    const res = await submitLabel(id, verdict, notes[id] || '');
-    if (!res.ok) {
-      setErrorMsg(res.error || 'Failed to submit label');
+  async function decide(id: string, choice: string, approval = false) {
+    const note = (notes[id] || '').trim();
+    if (!approval && choice !== 'agree' && !note) {
+      setError('Add a correction before disagreeing with an audit.');
+      return;
     }
-    setSubmittingId(null);
-  };
+    if (approval && choice === 'approved' && !confirm('Authorize one retry of this exact tool call?')) return;
+    setSubmitting(id);
+    setError('');
+    try {
+      if (approval) await api('approvals/' + id, { decision: choice, note });
+      else await api('feedback/label', { verdict_id: id, reviewer_verdict: choice, correction_note: note });
+      await refresh();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+    setSubmitting('');
+  }
+
+  function note(id: string, approval = false) {
+    return (
+      <textarea
+        className="work-field"
+        maxLength={approval ? 500 : 1000}
+        aria-label={approval ? 'Decision note' : 'Correction note'}
+        value={notes[id] || ''}
+        onChange={(e) => setNotes({ ...notes, [id]: e.target.value })}
+        placeholder={
+          approval
+            ? 'Optional decision note'
+            : 'Explain corrections. Recent notes inform future audits of this tool in this project.'
+        }
+      />
+    );
+  }
 
   return (
-    <div className="bg-cream-surface border border-cream-border rounded-[4px] p-6 space-y-6 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between border-b border-cream-border pb-4 gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-wrap gap-4 items-center justify-between">
         <div>
-          <h2 className="text-xs font-mono uppercase tracking-wider text-charcoal font-semibold">
-            Human-in-the-Loop Verdict Validation
-          </h2>
-          <p className="text-xs font-mono text-charcoal-muted mt-1">
-            Audit Tier 2 LLM Judge verdicts and record ground-truth labels to MongoDB (reviewer: {state.reviewerDefault}).
+          <h1 className="work-title">Review queue</h1>
+          <p className="work-muted">
+            {approvals?.pending} awaiting approval · {stats.review} flagged audits
+            {!!metrics?.total && (
+              <>
+                {' '}
+                · {metrics.agreement_rate_pct}% agreement across {metrics.total} reviewed{' '}
+                {metrics.total === 1 ? 'audit' : 'audits'}
+              </>
+            )}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          {state.agreementMetrics && state.agreementMetrics.total > 0 && (
-            <span className="text-xs font-mono text-sage bg-sage-light px-3 py-1 rounded-[4px] border border-sage/30 font-medium whitespace-nowrap">
-              Agreement: {state.agreementMetrics.agreement_rate_pct}% ({state.agreementMetrics.total} labeled)
-            </span>
-          )}
-          <span
-            className={
-              'text-xs font-mono text-amber bg-amber-light px-3 py-1 rounded-[4px] border border-amber/30 font-medium whitespace-nowrap ' +
-              (pendingFlash ? 'flash' : '')
-            }
-          >
-            {state.stats.pending} Pending Labels
-          </span>
+        <div className="flex gap-2">
+          {[false, true].map((done) => (
+            <button
+              key={String(done)}
+              className={'work-btn ' + (reviewed === done ? '' : 'subtle')}
+              onClick={() => {
+                setReviewed(done);
+                setError('');
+              }}
+            >
+              {done ? 'Reviewed' : 'Pending'}
+            </button>
+          ))}
         </div>
       </div>
-
-      {errorMsg && (
-        <div className="text-xs font-mono text-terracotta bg-terracotta-light border border-terracotta/30 rounded-[4px] px-4 py-2.5">
-          {errorMsg}
-        </div>
+      {error && (
+        <p role="alert" className="work-card">
+          {error}
+        </p>
       )}
-
-      {state.hitl.length === 0 ? (
-        <div className="p-8 text-center text-xs font-mono text-charcoal-subtle bg-cream-warm rounded-[4px] border border-cream-border">
-          {state.online
-            ? 'No verdicts in MongoDB yet. Run a trace or Live Demo to generate verdicts for review.'
-            : 'Backend offline. Start FastAPI to load verdicts for review.'}
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {state.hitl.map((h) => {
-            const isBusy = submittingId === h.id;
-            const timeLabel = h.evaluatedAt ? String(h.evaluatedAt).slice(0, 19).replace('T', ' ') + ' UTC' : '';
-            return (
-              <div
-                key={h.id}
-                className={'bg-cream-warm border border-cream-border rounded-[4px] p-5 space-y-4 ' + (h.isNew ? 'flash' : '')}
-              >
-                <div className="flex flex-wrap items-center justify-between font-mono text-xs gap-3">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="text-terracotta font-semibold">Verdict ID: {h.id}</span>
-                    {h.flagType && (
-                      <span className="px-2 py-0.5 rounded-[4px] bg-cream-surface border border-cream-border text-charcoal font-medium">
-                        {h.flagType}
-                      </span>
-                    )}
-                    {h.verdictType && (
-                      <span className="px-2 py-0.5 rounded-[4px] bg-cream-surface border border-cream-border text-charcoal-muted">
-                        {h.verdictType}
-                      </span>
-                    )}
-                    {h.promptVersion && (
-                      <span className="text-charcoal-subtle">prompt {h.promptVersion}</span>
-                    )}
-                  </div>
-                  <span className="text-charcoal-muted">Confidence: {h.confidence}%</span>
-                </div>
-
-                {/* Agent, Tool, Trace metadata */}
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs font-mono bg-cream-surface px-3.5 py-2.5 rounded-xl border border-cream-border">
-                  {h.agentId ? (
-                    <span>
-                      <span className="text-charcoal-subtle">Agent: </span>
-                      <span className="text-charcoal font-semibold">{h.agentId}</span>
-                    </span>
-                  ) : h.verdictType === 'contradiction' ? (
-                    <span className="text-amber font-semibold">Multi-Agent Swarm Contradiction</span>
-                  ) : null}
-                  {h.toolName && (
-                    <span>
-                      <span className="text-charcoal-subtle">Tool: </span>
-                      <span className="text-terracotta font-semibold">{h.toolName}</span>
-                    </span>
-                  )}
-                  {h.traceId && (
-                    <span>
-                      <span className="text-charcoal-subtle">Trace: </span>
-                      <span className="text-charcoal-muted">{h.traceId}</span>
-                    </span>
-                  )}
-                  {timeLabel && <span className="text-charcoal-subtle ml-auto">{timeLabel}</span>}
-                </div>
-
-                {/* Arguments & Result preview when available */}
-                {(h.arguments || h.result) && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] font-mono">
-                    {h.arguments && (
-                      <div className="bg-cream-surface border border-cream-border rounded-xl p-3 space-y-1">
-                        <span className="text-charcoal-subtle uppercase tracking-wider">Arguments</span>
-                        <pre className="text-charcoal overflow-x-auto">{JSON.stringify(h.arguments, null, 2)}</pre>
-                      </div>
-                    )}
-                    {h.result && (
-                      <div className="bg-cream-surface border border-cream-border rounded-xl p-3 space-y-1">
-                        <span className="text-charcoal-subtle uppercase tracking-wider">Tool Result</span>
-                        <pre className="text-charcoal overflow-x-auto">{JSON.stringify(h.result, null, 2)}</pre>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <p className="text-xs font-mono text-charcoal bg-cream-surface p-3.5 rounded-[4px] border border-cream-border">
-                  Reasoning: &quot;{h.reasoning}&quot;
-                </p>
-
-                {h.label ? (
-                  <div className="font-mono text-xs space-y-1">
-                    <span className="text-sage font-medium block">
-                      ✓ Labeled &quot;{h.label}&quot; — saved to MongoDB human_labels
-                    </span>
-                    {h.correctionNote && (
-                      <span className="text-charcoal-muted block">Note: &quot;{h.correctionNote}&quot;</span>
-                    )}
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <input
-                      type="text"
-                      value={notes[h.id] || ''}
-                      onChange={(e) => setNotes((prev) => ({ ...prev, [h.id]: e.target.value }))}
-                      placeholder="Optional correction note (e.g. pre-approved by ticket #123)..."
-                      disabled={isBusy}
-                      className="w-full bg-cream-surface border border-cream-border text-xs font-mono rounded-[4px] px-3.5 py-2 text-charcoal placeholder-charcoal-subtle focus:outline-none"
-                    />
-                    <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleLabel(h.id, 'agree')}
-                        className="px-4 py-1.5 rounded-[4px] bg-sage-light text-sage border border-sage/30 hover:bg-sage/10 transition font-medium disabled:opacity-50"
-                      >
-                        Agree
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleLabel(h.id, 'disagree')}
-                        className="px-4 py-1.5 rounded-[4px] bg-terracotta-light text-terracotta border border-terracotta/30 hover:bg-terracotta/10 transition font-medium disabled:opacity-50"
-                      >
-                        Disagree
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleLabel(h.id, 'partially_correct')}
-                        className="px-4 py-1.5 rounded-[4px] bg-cream-surface text-charcoal-muted border border-cream-border hover:bg-cream-warm transition disabled:opacity-50"
-                      >
-                        Partially Correct
-                      </button>
-                    </div>
-                  </div>
-                )}
+      <h2 className="text-lg font-bold">Before execution</h2>
+      {!requests?.length && (
+        <p className="work-card">
+          No {reviewed ? 'recent decisions' : 'tool calls waiting for approval'}. Use{' '}
+          <code>action: review</code> in a project rule to pause a call.
+        </p>
+      )}
+      {requests?.map((a) => (
+        <article key={a.id} className="work-card space-y-4">
+          <div className="work-muted">
+            {a.project} · {a.agent} · {a.policy} · Expires {utc(a.expires_at)}
+          </div>
+          <h2>{a.tool}</h2>
+          <p>{a.reason}</p>
+          <pre>{JSON.stringify(a.arguments, null, 2)}</pre>
+          {reviewed ? (
+            <p>
+              {a.status}
+              {a.note && ' · ' + a.note}
+            </p>
+          ) : (
+            <>
+              <p>
+                Approval permits one matching SDK retry before expiry. A waiting agent may resume immediately.
+              </p>
+              {note(a.id, true)}
+              <div className="flex gap-2">
+                <button
+                  className="work-btn"
+                  disabled={!!submitting}
+                  onClick={() => decide(a.id, 'approved', true)}
+                >
+                  Approve once
+                </button>
+                <button
+                  className="work-btn subtle"
+                  disabled={!!submitting}
+                  onClick={() => decide(a.id, 'rejected', true)}
+                >
+                  Reject
+                </button>
               </div>
-            );
-          })}
-        </div>
+            </>
+          )}
+        </article>
+      ))}
+      <h2 className="text-lg font-bold">After execution</h2>
+      {!reviewFeed?.length && (
+        <p className="work-card">No {reviewed ? 'reviewed' : 'pending'} audits for this selection.</p>
       )}
+      {reviewFeed?.map((v) => {
+        const id = v.verdict_id,
+          span = v.span_context;
+        return (
+          <article key={id} className="work-card space-y-4">
+            <div className="work-muted">
+              {v.project || 'default'} · Trace {v.trace_id} · {utc(v.evaluated_at)}
+            </div>
+            <h2>
+              {span
+                ? span.agent_id + ' / ' + span.tool_name
+                : v.verdict_type === 'contradiction'
+                  ? 'Conflicting claims'
+                  : 'Tool audit'}
+            </h2>
+            {v.flags.map((f, i) => (
+              <div key={i} className="rounded-lg bg-cream-warm p-4">
+                <strong>
+                  {f.type.replaceAll('_', ' ')} · Severity {Math.round(100 * f.severity)}%
+                </strong>
+                <p>{f.reason}</p>
+                {f.statements?.map((s, j) => (
+                  <blockquote className="pl-3 border-l-2 border-cream-borderDark mt-2" key={j}>
+                    {s}
+                  </blockquote>
+                ))}
+              </div>
+            ))}
+            {span && (
+              <details>
+                <summary className="cursor-pointer">Arguments and result</summary>
+                <pre>{JSON.stringify({ arguments: span.arguments, result: span.result }, null, 2)}</pre>
+              </details>
+            )}
+            {v.human_label ? (
+              <p>
+                {v.human_label.reviewer} · {v.human_label.reviewer_verdict.replaceAll('_', ' ')} ·{' '}
+                {v.human_label.correction_note}
+              </p>
+            ) : (
+              <>
+                {note(id)}
+                <div className="flex flex-wrap gap-2">
+                  {['agree', 'partially_correct', 'disagree'].map((choice) => (
+                    <button
+                      className={'work-btn capitalize ' + (choice === 'agree' ? '' : 'subtle')}
+                      key={choice}
+                      onClick={() => decide(id, choice)}
+                      disabled={!!submitting}
+                    >
+                      {choice.charAt(0).toUpperCase() + choice.slice(1).replaceAll('_', ' ')}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </article>
+        );
+      })}
     </div>
   );
 }

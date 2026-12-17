@@ -6,12 +6,15 @@ export interface ProjectItem {
 }
 
 export interface UserProfile {
+  is_admin: boolean;
+  credits: number;
+  policy_key_prefix?: string;
   username: string;
   email: string;
   api_key_prefix?: string | null;
 }
 
-export type Decision = 'blocked' | 'failsafe' | 'halted' | 'paused' | 'cached' | 'allowed';
+export type Decision = 'blocked' | 'flagged' | 'clean' | 'cached';
 
 export interface VerdictFlag {
   type: string;
@@ -91,24 +94,6 @@ export interface TopologyData {
   steps: TopologyStep[];
 }
 
-export interface HitlCard {
-  id: string;
-  traceId?: string;
-  verdictType?: string;
-  agentId?: string;
-  toolName?: string;
-  arguments?: Record<string, unknown>;
-  result?: Record<string, unknown> | null;
-  evaluatedAt?: string;
-  flagType?: string;
-  promptVersion?: string;
-  reasoning: string;
-  confidence: number;
-  label?: string;
-  correctionNote?: string;
-  isNew?: boolean;
-}
-
 export interface Stats {
   blocks: number;
   saved: number;
@@ -116,7 +101,6 @@ export interface Stats {
   review: number;
   pending: number;
 }
-export type StatKey = keyof Stats;
 
 export interface FleetRow {
   agent: string;
@@ -134,33 +118,26 @@ export interface AgreementMetrics {
   by_version: Record<string, { total: number; agree: number; rate_pct: number }>;
 }
 
-export type StageId = 'agent' | 'sdk' | 'tier1' | 'cache' | 'stream' | 'tier2' | 'hitl' | 'ui';
-export type LogKind = 'info' | 'ok' | 'warn' | 'block' | 'sys';
-
-export interface DashboardActions {
-  bump(key: StatKey, n: number): void;
-  addFeedRow(row: Omit<FeedRow, 'id' | 'time' | 'isNew'>): void;
-  addContradiction(c: { id: string; text: string; sim: string }): void;
-  addHitl(h: { id: string; reasoning: string; confidence: number }): void;
+export interface Approval {
+  id: string;
+  project: string;
+  tool: string;
+  agent: string;
+  arguments: Record<string, unknown>;
+  policy: string;
+  reason: string;
+  status: string;
+  expires_at: string;
+  note?: string;
 }
 
-export interface ScenarioCtx {
-  trace: string;
-  cid: string;
-  vid: string;
-}
-
-export interface ScenarioStep {
-  stage: StageId;
-  tag: string;
-  kind: LogKind;
-  text: string;
-  fx?: (ctx: ScenarioCtx, api: DashboardActions) => void;
-}
-
-export interface Scenario {
-  title: string;
-  fix: string;
-  flaw: string;
-  steps: ScenarioStep[];
+export interface Review {
+  verdict_id: string;
+  trace_id: string;
+  project?: string;
+  verdict_type: string;
+  evaluated_at: string;
+  flags: (VerdictFlag & { statements?: string[] })[];
+  span_context?: { agent_id: string; tool_name: string; arguments: unknown; result: unknown };
+  human_label?: { reviewer: string; reviewer_verdict: string; correction_note: string; reviewed_at: string };
 }

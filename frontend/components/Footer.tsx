@@ -1,7 +1,11 @@
+import { docs } from './PublicNav';
 export default function Footer() {
   return (
-    <footer className="border-t border-cream-border bg-cream-surface py-5 px-6 lg:px-10 text-center text-xs font-mono text-charcoal-muted">
-      VerboX Control Plane &bull; Minimalist Editorial Governance &bull; Powered by OPA, LangGraph &amp; Redis
+    <footer className="flex flex-wrap justify-center gap-6 py-6 text-xs text-charcoal-muted border-t border-cream-border">
+      <span>VerboX</span>
+      <a href={docs}>SDK docs</a>
+      <a href="/pricing">Pricing</a>
+      <a href="/billing">Billing</a>
     </footer>
   );
 }

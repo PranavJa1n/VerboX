@@ -16,15 +16,15 @@ export default function SwarmTopology() {
 
   return (
     <div className="space-y-6">
-      {/* TOP: LangGraph Shared Thread Topology */}
+      {/* TOP: Trace activity */}
       <section className="bg-cream-surface border border-cream-border rounded-[4px] p-6 space-y-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <h2 className="text-xs font-mono uppercase tracking-wider text-charcoal font-semibold">
-              LangGraph Shared Thread Topology (<span className="text-terracotta">{activeTrace}</span>)
+              Trace activity (<span className="text-terracotta">{activeTrace}</span>)
             </h2>
             <p className="text-xs font-mono text-charcoal-muted">
-              Shows cooperating agents, handoff sequence, and tool calls for the selected trace.
+              Sequence shows tool calls in time order. Adjacent calls may be independent.
             </p>
           </div>
 
@@ -51,7 +51,7 @@ export default function SwarmTopology() {
                   : 'text-terracotta bg-terracotta-light border-terracotta/30')
               }
             >
-              {state.online ? 'Redis + Mongo Connected' : 'Backend Offline'}
+              {state.online ? 'Synced' : 'Backend Offline'}
             </span>
           </div>
         </div>
@@ -61,7 +61,7 @@ export default function SwarmTopology() {
           {nodes.length === 0 ? (
             <div className="min-h-40 flex items-center justify-center text-center font-mono text-xs text-charcoal-subtle">
               {state.online
-                ? 'No trace spans recorded yet. Run an agent script or Live Demo to visualize the swarm.'
+                ? 'No trace spans recorded yet. Send a trace from the SDK to see your agents here.'
                 : 'Backend offline. Start FastAPI to load swarm topology.'}
             </div>
           ) : (

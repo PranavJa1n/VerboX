@@ -1,123 +1,101 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDashboard } from '@/lib/dashboard-store';
+import { api, errorMessage } from '@/lib/api';
 
-export default function ApiKeyModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { state, generateApiKey } = useDashboard();
+export default function ApiKeyModal({ onClose }: { onClose: () => void }) {
+  const { state, refresh } = useDashboard();
+  const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
+  const [key, setKey] = useState('');
+  const [policy, setPolicy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const prefix = policy ? state.user?.policy_key_prefix : state.user?.api_key_prefix;
 
-  if (!open) return null;
-
-  const rawKey = state.latestRawApiKey;
-  const prefix = state.user?.api_key_prefix;
-
-  const handleGenerate = async () => {
+  async function generate() {
+    if (prefix && !confirm('Rotate this key? The existing key will stop working immediately.')) return;
     setBusy(true);
-    setError(null);
-    setCopied(false);
-    const res = await generateApiKey();
-    if (!res.ok) {
-      setError(res.error || 'Failed to generate API key');
+    setError('');
+    try {
+      const data = await api<{ api_key: string }>(policy ? 'auth/policy-key' : 'auth/api-key', {});
+      setKey(data.api_key);
+      void refresh();
+    } catch (e) {
+      setError(errorMessage(e));
     }
     setBusy(false);
-  };
-
-  const handleCopy = async () => {
-    if (!rawKey) return;
-    await navigator.clipboard.writeText(rawKey);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const snippetKey = rawKey || 'vbx_live_your_api_key_here';
-
+  }
   return (
-    <div
-      className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm p-4 flex items-center justify-center"
-      role="dialog"
-      aria-modal="true"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <dialog
+      ref={dialog}
+      onClose={onClose}
+      className="work-card w-[min(92vw,480px)] backdrop:bg-black/60 m-auto space-y-5"
     >
-      <div className="w-full max-w-xl bg-cream-surface border border-cream-border rounded-3xl p-6 space-y-5 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-semibold text-charcoal">VerboX API Key</h2>
-            <p className="text-xs text-charcoal-muted">
-              Account: <span className="font-semibold text-charcoal">{state.user?.username}</span> · Pass this key explicitly to{' '}
-              <code className="font-mono">@guard</code> and <code className="font-mono">@trace</code>.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-cream-warm hover:bg-cream-border text-charcoal flex items-center justify-center"
-            aria-label="Close API Key modal"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div className="bg-cream-warm rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-charcoal-muted font-medium">Active key</span>
-            <span className="font-mono text-charcoal">
-              {prefix ? prefix : 'No API key generated yet'}
-            </span>
-          </div>
-
-          {rawKey && (
-            <div className="space-y-2">
-              <p className="text-[11px] font-medium text-amber">
-                Copy this key now — for security, the backend only stores a one-way HMAC-SHA256 hash and will not show it again.
-              </p>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  readOnly
-                  value={rawKey}
-                  className="flex-1 bg-cream-surface border border-cream-border rounded-xl px-3 py-2 font-mono text-xs text-charcoal"
-                />
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="px-4 py-2 rounded-xl bg-charcoal text-cream-surface text-xs font-semibold hover:opacity-90"
-                >
-                  {copied ? 'Copied!' : 'Copy'}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {error && <p className="text-xs text-terracotta">{error}</p>}
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleGenerate}
-            className="w-full py-2.5 rounded-full bg-terracotta hover:bg-terracotta-hover text-white text-xs font-semibold transition disabled:opacity-50"
-          >
-            {busy ? 'Generating…' : prefix ? 'Regenerate API Key' : 'Generate API Key'}
-          </button>
-        </div>
-
-        <div className="space-y-2">
-          <p className="text-xs font-semibold text-charcoal">SDK Usage</p>
-          <pre className="term rounded-2xl p-4 text-[11px] overflow-x-auto leading-relaxed">
-            {`from sdk.guardrail.decorator import guard
-from sdk.tracing.decorator import trace
-
-@guard(agent_id="remediation_engineer", api_key="${snippetKey}")
-@trace(agent_id="remediation_engineer", api_key="${snippetKey}")
-def scale_asg_tool(new_capacity: int) -> dict:
-    pass`}
-          </pre>
-        </div>
+      <div className="flex items-center justify-between">
+        <h2>API keys</h2>
+        <button onClick={onClose} aria-label="Close API keys">
+          ✕
+        </button>
       </div>
-    </div>
+      <div className="flex gap-2">
+        {['Runtime', 'Policy editor'].map((role, i) => (
+          <button
+            key={role}
+            disabled={busy || !!key}
+            className={'work-btn ' + (policy === !!i ? '' : 'subtle')}
+            onClick={() => setPolicy(!!i)}
+          >
+            {role}
+          </button>
+        ))}
+      </div>
+      <p>
+        {policy
+          ? 'This key can replace project rules. Use it only in trusted environments with verbox push.'
+          : 'This key lets agents evaluate calls, send traces and use audit credits.'}
+      </p>
+      <p>
+        Set <code>{policy ? 'VERBOX_POLICY_KEY' : 'VERBOX_KEY'}</code> in your secret store. Keep it out of
+        source control.
+      </p>
+      {key ? (
+        <>
+          <p>Copy now. This key won’t be shown again.</p>
+          <input
+            className="work-field"
+            aria-label="New API key"
+            readOnly
+            value={key}
+            onFocus={(e) => e.target.select()}
+          />
+          <button
+            className="work-btn"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(key);
+                setCopied(true);
+              } catch {
+                setError('Select the key and copy it manually.');
+              }
+            }}
+          >
+            {copied ? 'Copied' : 'Copy key'}
+          </button>
+        </>
+      ) : (
+        <>
+          <p>{prefix || 'No key generated'}</p>
+          <button className="work-btn" disabled={busy} onClick={generate}>
+            {prefix ? 'Rotate key' : 'Generate key'}
+          </button>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </dialog>
   );
 }

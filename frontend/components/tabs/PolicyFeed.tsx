@@ -5,7 +5,7 @@ import { BADGES } from '@/lib/badges';
 import { useDashboard } from '@/lib/dashboard-store';
 import type { FeedRow } from '@/lib/types';
 
-export default function PolicyFeed({ onOpenDemo }: { onOpenDemo: () => void }) {
+export default function PolicyFeed() {
   const { state } = useDashboard();
   const [severityFilter, setSeverityFilter] = useState<'all' | '0.8' | '0.5'>('all');
   const [decisionFilter, setDecisionFilter] = useState<string>('all');
@@ -47,9 +47,9 @@ export default function PolicyFeed({ onOpenDemo }: { onOpenDemo: () => void }) {
           >
             <option value="all">All Decisions</option>
             <option value="blocked">Blocked Only</option>
-            <option value="halted">Halted Only</option>
+            <option value="flagged">Audit flags</option>
             <option value="cached">Cache Hit</option>
-            <option value="allowed">Allowed</option>
+            <option value="clean">Clean audits</option>
           </select>
         </div>
         <div className="flex items-center space-x-3">
@@ -60,13 +60,6 @@ export default function PolicyFeed({ onOpenDemo }: { onOpenDemo: () => void }) {
             placeholder="Search trace_id, agent, or tool..."
             className="bg-cream-warm border border-cream-border text-xs font-mono rounded-[4px] px-3.5 py-1.5 text-charcoal placeholder-charcoal-subtle focus:outline-none w-64"
           />
-          <button
-            type="button"
-            onClick={onOpenDemo}
-            className="bg-terracotta hover:bg-terracotta-hover text-white font-mono font-medium text-xs px-4 py-1.5 rounded-[4px] transition shadow-sm"
-          >
-            Simulate
-          </button>
         </div>
       </div>
 
@@ -85,8 +78,8 @@ export default function PolicyFeed({ onOpenDemo }: { onOpenDemo: () => void }) {
                 <td colSpan={7} className="p-8 text-center text-charcoal-subtle">
                   {state.feed.length === 0
                     ? state.online
-                      ? 'No decisions recorded in MongoDB yet.'
-                      : 'Backend offline. Start FastAPI to load verdicts.'
+                      ? 'No decisions recorded yet.'
+                      : 'Backend offline. Retry to load decisions.'
                     : 'No verdicts match the current filters.'}
                 </td>
               </tr>
@@ -182,7 +175,7 @@ export default function PolicyFeed({ onOpenDemo }: { onOpenDemo: () => void }) {
               <div className="space-y-1.5">
                 <p className="text-[11px] font-mono uppercase tracking-wider text-charcoal-muted">Tool / Cached Result</p>
                 <pre className="term rounded-2xl p-3.5 text-xs overflow-x-auto max-h-48">
-                  {selected.result ? JSON.stringify(selected.result, null, 2) : 'No tool result (blocked before execution)'}
+                  {selected.result != null ? JSON.stringify(selected.result, null, 2) : 'No tool result recorded'}
                 </pre>
               </div>
             </div>

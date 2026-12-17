@@ -1,14 +1,7 @@
 import type { Metadata } from 'next';
-import { JetBrains_Mono, Roboto } from 'next/font/google';
+import '@fontsource-variable/manrope/index.css';
+import '@fontsource-variable/jetbrains-mono/index.css';
 import './globals.css';
-
-const sans = Roboto({
-  subsets: ['latin'],
-  weight: ['400', '500', '700'],
-  variable: '--font-sans',
-  display: 'swap',
-});
-const code = JetBrains_Mono({ subsets: ['latin'], variable: '--font-code', display: 'swap' });
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://verbox.akshatcodes.me'),
@@ -41,22 +34,10 @@ const themeScript = `(function () {
 })();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  const gaId = process.env.NEXT_PUBLIC_GA_ID?.trim();
-
   return (
-    <html lang="en" suppressHydrationWarning className={`${sans.variable} ${code.variable}`}>
+    <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-        {gaId && (
-          <>
-            <script async src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`} />
-            <script
-              dangerouslySetInnerHTML={{
-                __html: `window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', '${gaId}');`,
-              }}
-            />
-          </>
-        )}
       </head>
       <body className="min-h-screen flex flex-col font-sans text-base antialiased selection:bg-terracotta selection:text-white">
         {children}
