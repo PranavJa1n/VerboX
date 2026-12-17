@@ -8,6 +8,19 @@ from backend.dedup.cache import Cache
 from backend.dedup.redis_client import RedisClient
 
 
+def test_nonlocal_redis_defaults_to_tls(monkeypatch):
+    import redis
+    from backend.dedup.connect_redis import ConnectRedis
+
+    monkeypatch.setattr(ConnectRedis, "_pool", None)
+    monkeypatch.delenv("REDIS_TLS", raising=False)
+    monkeypatch.setenv("REDIS_HOST", "cache.example.org")
+    assert ConnectRedis.get_pool().connection_class is redis.SSLConnection
+    monkeypatch.setattr(ConnectRedis, "_pool", None)
+    monkeypatch.setenv("REDIS_HOST", "127.0.0.1")
+    assert ConnectRedis.get_pool().connection_class is redis.Connection
+
+
 class MockToolCall:
     def __init__(self, tool_name, arguments):
         self.tool_name = tool_name

@@ -21,6 +21,14 @@ from backend.main import app
 BASE = "/api/v1"
 
 
+def test_comparison_model_loads_only_for_distinct_claims():
+    engine = traces.AgnosticContradictionEngine()
+    claims = ["The server is running.", "The server is offline."]
+    assert engine.candidates([claims[0], claims[0]]) == []
+    assert engine.stage1 is None
+    assert engine.candidates(claims) == [tuple(claims)]
+
+
 @pytest.fixture(scope="module")
 def client():
     uri, name = os.environ["MONGO_URI"], os.environ["MONGODB_DB_NAME"]
