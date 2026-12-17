@@ -1,5 +1,31 @@
 
-Pixos Architecture & Operations Report
+# Pixos
+
+## Check VerboX before running the demo
+
+Use the same interpreter for installation and execution. From the repository root with a Python 3.14 virtual environment, run
+
+```sh
+uv pip install --python .venv/bin/python -e ./sdk -e ./pixos
+.venv/bin/python pixos/sync_reads.py
+```
+
+Set `PROJECT_NAME=pixos` and `VERBOX_KEY` in the root `.env` first. The second command previews missing read policies without changing anything.
+
+- An unexpected `cacheable` argument means the running interpreter has an older SDK. Pixos requires VerboX 0.4.0 or newer.
+- A `PolicyBlockedError` asking for a policy means the active project has no rule for that exact tool name. This applies to every VerboX project. Check the runtime account, project name and published rules. Editing local YAML alone does not publish it.
+
+For an existing Pixos project that already has its scaling and rollback policies, review the preview and run the following command only if you want to add the missing read rules.
+
+```sh
+.venv/bin/python pixos/sync_reads.py --apply
+```
+
+Use a **Policy editor** key from the same account as the runtime key. The command prompts privately or reads `VERBOX_POLICY_KEY`. It skips tools that already have a rule, including explicitly restricted reads. It rechecks the rules before publishing and verifies them afterward. The API replaces the full list, so avoid concurrent policy edits. Keep the editor key out of the running agent.
+
+For a new project, review [the complete example policy](.verbox/scaling.yaml) before running `verbox push` from the Pixos directory. A full push replaces all rules and can change a protected rollback from a block to a human review. The root `startup.sh` also runs a full push and resets the demo environment.
+
+## Pixos Architecture & Operations Report
 Pixos is a deterministic, supervisor-led LangGraph swarm designed to simulate Site Reliability Engineering (SRE) workflows. It operates as a controlled testbed featuring intentional architectural flaws (split-brain deadlocks, context contamination, rogue execution) to validate the VerboX SDK governance layer.
 
 I. Agent Swarm Overview
