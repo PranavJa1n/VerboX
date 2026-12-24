@@ -1,6 +1,6 @@
 import { ArrowUpRight, Menu } from 'lucide-react';
 
-export const docs = 'https://github.com/PranavJa1n/VerboX/tree/main/sdk#readme';
+export const docs = '/docs';
 
 export function Brand() {
   return (
@@ -17,9 +17,7 @@ export function PublicNav({ signedIn = false }: { signedIn?: boolean }) {
       <a href="/#playground">Playground</a>
       <a href="/pricing">Pricing</a>
       <a href="/about">About</a>
-      <a href={docs} target="_blank" rel="noreferrer">
-        Docs <ArrowUpRight size={15} />
-      </a>
+      <a href={docs}>Docs</a>
     </>
   );
   return (

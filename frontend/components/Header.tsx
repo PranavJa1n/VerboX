@@ -1,12 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { Coins, KeyRound, LogOut, Plus, RefreshCw } from 'lucide-react';
+import { BookOpen, Coins, KeyRound, LogOut, Plus, RefreshCw } from 'lucide-react';
 import { useDashboard } from '@/lib/dashboard-store';
 import type { TabId } from '@/lib/types';
 import TabNav from './TabNav';
 import ThemeToggle from './ThemeToggle';
-import { Brand } from './PublicNav';
+import { Brand, docs } from './PublicNav';
 
 export default function Header({
   active,
@@ -84,6 +84,10 @@ export default function Header({
             </div>
           </div>
           <div className="flex gap-2 items-center text-sm flex-wrap">
+            <a href={docs} className="work-btn subtle">
+              <BookOpen size={15} />
+              Docs
+            </a>
             <a href="/billing" className="work-btn subtle">
               <Coins size={15} />
               Billing · {state.user?.credits} credits

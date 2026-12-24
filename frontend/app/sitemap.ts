@@ -1,10 +1,17 @@
 import type { MetadataRoute } from 'next';
+import { navigation } from './docs/library';
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = 'https://verbox.akshatcodes.me';
   const now = new Date();
 
   return [
+    ...navigation.map(({ href }) => ({
+      url: baseUrl + href,
+      lastModified: now,
+      changeFrequency: 'weekly' as const,
+      priority: 0.8,
+    })),
     {
       url: `${baseUrl}/`,
       lastModified: now,

@@ -93,7 +93,7 @@ export default function Home() {
                 <em>@trace</em>(agent_id="ops"){'\n'}
                 <b>def</b> scale_cluster(replicas: int):{'\n'} <b>return</b> cluster.scale(replicas)
               </pre>
-              <a href={docs}>
+              <a href="/docs/quickstart">
                 Configure a project and policy <ArrowRight size={16} />
               </a>
             </div>
