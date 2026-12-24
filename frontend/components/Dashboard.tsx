@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { DashboardProvider, useDashboard } from '@/lib/dashboard-store';
 import ApiKeyModal from './ApiKeyModal';
 import Footer from './Footer';
+import PortalActivity from './PortalActivity';
 import Header from './Header';
 import HitlQueue from './tabs/HitlQueue';
 import Overview from './tabs/Overview';
@@ -16,6 +17,7 @@ function DashboardShell() {
   return (
     <>
       {state.user && <Header active={tab} onTabChange={setTab} onOpenApiKey={() => setKeysOpen(true)} />}
+      {state.user && <PortalActivity />}
       <main className="flex-1 w-[92%] max-w-[1320px] mx-auto min-w-0 py-7 space-y-5">
         {error && (
           <div role="alert" className="work-card text-sm">

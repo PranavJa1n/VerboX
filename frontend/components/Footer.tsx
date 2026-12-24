@@ -6,6 +6,7 @@ export default function Footer() {
       <a href={docs}>SDK docs</a>
       <a href="/pricing">Pricing</a>
       <a href="/billing">Billing</a>
+      <a href="/docs/credits#portal-activity">How active time is measured</a>
     </footer>
   );
 }

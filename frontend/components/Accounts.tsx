@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, type FormEvent } from 'react';
-import { ArrowLeft, Mail, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Inbox as InboxIcon, Mail, RefreshCw, Users } from 'lucide-react';
+import AdminDirectory from './AdminDirectory';
+import PortalActivity from './PortalActivity';
 import { api, errorMessage, utc } from '@/lib/api';
 import { Brand } from './PublicNav';
 import ThemeToggle from './ThemeToggle';
@@ -34,6 +36,8 @@ type Inbox = {
 
 export default function Accounts({ admin = false, student = false }) {
   const [account, setAccount] = useState<Account>();
+  const [showUsers, setShowUsers] = useState(admin);
+  const [pending, setPending] = useState<number>();
   const [inbox, setInbox] = useState<Inbox>();
   const [offset, setOffset] = useState(0);
   const [isStudent, setStudent] = useState(student);
@@ -45,8 +49,12 @@ export default function Accounts({ admin = false, student = false }) {
     setBusy(true);
     setError('');
     try {
-      if (admin) setInbox(await api<Inbox>('billing/admin?offset=' + offset));
-      else setAccount(await api<Account>('billing'));
+      if (admin) {
+        const result = await api<Inbox>('billing/admin?offset=' + offset);
+        setInbox(result);
+        if (!result.more) setPending(offset + result.items.length);
+        if (!result.items.length && offset) setOffset(Math.max(0, offset - 50));
+      } else setAccount(await api<Account>('billing'));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -54,8 +62,17 @@ export default function Accounts({ admin = false, student = false }) {
     }
   }, [admin, offset]);
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (!showUsers) void refresh();
+  }, [refresh, showUsers]);
+
+  function changeView(users: boolean) {
+    if (users === showUsers) return;
+    setFeedback('');
+    setError('');
+    setInbox(undefined);
+    setOffset(0);
+    setShowUsers(users);
+  }
 
   async function submit(e: FormEvent<HTMLFormElement>, target?: Inbox['items'][number]) {
     e.preventDefault();
@@ -86,6 +103,7 @@ export default function Accounts({ admin = false, student = false }) {
         setFeedback(
           grant ? 'Granted ' + amount + ' credits to ' + target.username + '.' : 'Request declined.',
         );
+        setPending((value) => (value === undefined ? undefined : Math.max(0, value - 1)));
       } else {
         await api('billing/requests', { amount, kind: isStudent ? 'student' : 'paid', note });
         setFeedback('Request sent. You can track it here.');
@@ -101,7 +119,9 @@ export default function Accounts({ admin = false, student = false }) {
   return (
     <>
       <header className="bg-cream-surface border-b border-cream-border">
-        <div className="w-[92%] max-w-5xl mx-auto flex justify-between items-center py-4 gap-3 flex-wrap">
+        <div
+          className={`w-[92%] ${admin ? 'max-w-7xl' : 'max-w-5xl'} mx-auto flex justify-between items-center py-4 gap-3 flex-wrap`}
+        >
           <Brand />
           <div className="flex items-center gap-3">
             <a className="work-btn subtle" href="/">
@@ -112,19 +132,57 @@ export default function Accounts({ admin = false, student = false }) {
           </div>
         </div>
       </header>
-      <main className="w-[92%] max-w-5xl mx-auto space-y-5 py-10">
+      {(admin || account) && <PortalActivity />}
+      <main className={`w-[92%] ${admin ? 'max-w-7xl' : 'max-w-5xl'} mx-auto space-y-5 py-8`}>
         <div className="flex flex-wrap justify-between gap-3 items-center">
           <div>
-            <h1 className="work-title">{admin ? 'Credit requests' : 'Billing'}</h1>
-            <p className="work-muted">
-              {admin ? 'Confirm payment or student eligibility before granting credits.' : account?.email}
-            </p>
+            <h1 className="work-title">{admin ? 'Admin portal' : 'Billing'}</h1>
+            {!admin && <p className="work-muted">{account?.email}</p>}
           </div>
-          <button className="work-btn subtle" onClick={refresh} disabled={busy}>
-            <RefreshCw size={15} />
-            Refresh
-          </button>
+          {admin ? (
+            <nav
+              aria-label="Admin sections"
+              className="flex items-center gap-1 p-1 rounded-xl bg-cream-surface border border-cream-border"
+            >
+              <button
+                className={'work-btn ' + (showUsers ? '' : 'subtle !border-transparent')}
+                disabled={busy}
+                aria-pressed={showUsers}
+                onClick={() => changeView(true)}
+              >
+                <Users size={15} /> All users
+              </button>
+              <button
+                className={'work-btn ' + (!showUsers ? '' : 'subtle !border-transparent')}
+                disabled={busy}
+                aria-pressed={!showUsers}
+                onClick={() => changeView(false)}
+              >
+                <InboxIcon size={15} /> Credit requests
+                {pending !== undefined && (
+                  <span className="rounded-md text-xs font-bold bg-orange-100 text-orange-900 px-1.5 py-0.5">
+                    {pending}
+                  </span>
+                )}
+              </button>
+            </nav>
+          ) : (
+            <button className="work-btn subtle" onClick={refresh} disabled={busy}>
+              <RefreshCw size={15} />
+              Refresh
+            </button>
+          )}
         </div>
+        {showUsers && <AdminDirectory onPending={setPending} />}
+        {admin && !showUsers && (
+          <div className="flex gap-3 flex-wrap justify-between items-center">
+            <p className="work-muted">Confirm payment or student eligibility before granting credits.</p>
+            <button className="work-btn subtle" onClick={refresh} disabled={busy}>
+              <RefreshCw size={15} />
+              Refresh
+            </button>
+          </div>
+        )}
         {error && (
           <p className="work-card" role="alert">
             {error}
@@ -135,7 +193,7 @@ export default function Accounts({ admin = false, student = false }) {
             {feedback}
           </p>
         )}
-        {!account && !inbox && !error && <p>Loading…</p>}
+        {!showUsers && !account && !inbox && !error && <p>Loading…</p>}
         {account && (
           <>
             <div className="grid md:grid-cols-2 gap-5">
@@ -336,6 +394,9 @@ export default function Accounts({ admin = false, student = false }) {
             </div>
           </>
         )}
+        <a href="/docs/credits#portal-activity" className="work-muted block underline underline-offset-4">
+          How active time is measured
+        </a>
       </main>
     </>
   );
