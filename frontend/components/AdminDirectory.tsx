@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   ArrowDown,
@@ -10,8 +10,12 @@ import {
   ChevronRight,
   Clock3,
   Coins,
+  LockKeyhole,
   RefreshCw,
   Search,
+  ShieldCheck,
+  ShieldMinus,
+  ShieldPlus,
   Users,
 } from 'lucide-react';
 import { api, errorMessage, utc } from '@/lib/api';
@@ -26,12 +30,16 @@ const columns = {
   credits: 'Balance',
 };
 type Sort = keyof typeof columns;
-type Query = { search: string; offset: number; sort: Sort; direction: 'desc' | 'asc' };
+type Query = { search: string; offset: number; sort: Sort; direction: 'desc' | 'asc'; admins_only: boolean };
 type Directory = {
   total: number;
   page_size: number;
   summary: { users: number; active_week: number; spent: number; active_ms: number; pending: number };
   items: {
+    user_id: string;
+    role: 'admin' | 'configured_admin' | 'member';
+    admin_version: number;
+    is_self: boolean;
     username: string;
     email: string;
     created_at: string | null;
@@ -42,6 +50,118 @@ type Directory = {
     pending: boolean;
   }[];
 };
+type Member = Directory['items'][number];
+
+function RoleDialog({
+  member,
+  close,
+  onSaved,
+}: {
+  member: Member;
+  close: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const promote = member.role === 'member';
+  const Icon = promote ? ShieldPlus : ShieldMinus;
+  const action = promote ? 'Make admin' : 'Remove admin';
+
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const form = event.currentTarget;
+    const password = new FormData(form).get('password');
+    form.reset();
+    setError('');
+    setSaving(true);
+    try {
+      await api('auth/admin-role', {
+        user_id: member.user_id,
+        role: promote ? 'admin' : 'member',
+        version: member.admin_version,
+        password,
+      });
+      onSaved(
+        promote
+          ? member.username + ' now has full admin access.'
+          : 'Removed admin access for ' + member.username + '.',
+      );
+    } catch (err) {
+      setError(errorMessage(err));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <dialog
+      className={styles.dialog}
+      ref={dialog}
+      aria-labelledby="role-title"
+      aria-describedby="role-description"
+      onCancel={(event) => {
+        if (saving) event.preventDefault();
+      }}
+      onClose={close}
+    >
+      <form onSubmit={submit} method="post">
+        <h2 id="role-title">
+          <Icon size={22} />
+          {promote ? 'Grant full admin access?' : 'Remove admin access?'}
+        </h2>
+        <div className={styles.account}>
+          <strong>{member.username}</strong>
+          <span>{member.email}</span>
+        </div>
+        <p id="role-description">
+          {promote
+            ? 'This person can view all users and their activity, grant or decline credits, and add or remove other admins.'
+            : 'This person will lose access to the admin portal. Their account, projects and credits will stay intact. Admins they appointed will keep their access.'}
+        </p>
+        {promote && (
+          <p className={styles.caution}>
+            Confirm the username with the person first. VerboX does not verify signup emails.
+          </p>
+        )}
+        <label>
+          Your password
+          <input
+            className="work-field"
+            type="password"
+            name="password"
+            required
+            maxLength={72}
+            autoComplete="current-password"
+            disabled={saving}
+          />
+        </label>
+        {error && (
+          <p className={styles.caution} role="alert">
+            {error}
+          </p>
+        )}
+        <div className={styles.actions}>
+          <button
+            className="work-btn subtle"
+            type="button"
+            onClick={() => dialog.current?.close()}
+            disabled={saving}
+          >
+            Cancel
+          </button>
+          <button className="work-btn" disabled={saving} type="submit">
+            {saving ? 'Saving…' : action}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
 
 function duration(ms: number | null) {
   if (ms === null) return 'No data';
@@ -68,7 +188,15 @@ function DateCell({ value, withTime = false }: { value: string | null; withTime?
 }
 
 export default function AdminDirectory({ onPending }: { onPending: (count: number) => void }) {
-  const [query, setQuery] = useState<Query>({ search: '', offset: 0, sort: 'created_at', direction: 'desc' });
+  const [query, setQuery] = useState<Query>({
+    search: '',
+    offset: 0,
+    sort: 'created_at',
+    direction: 'desc',
+    admins_only: false,
+  });
+  const [target, setTarget] = useState<Member>();
+  const [notice, setNotice] = useState('');
   const [text, setText] = useState('');
   const [data, setData] = useState<Directory>();
   const [loading, setLoading] = useState(true);
@@ -139,7 +267,7 @@ export default function AdminDirectory({ onPending }: { onPending: (count: numbe
       </dl>
       <section className={styles.panel} aria-label="User directory">
         <div className={styles.toolbar}>
-          <h2>All users</h2>
+          <h2>{query.admins_only ? 'Administrators' : 'All users'}</h2>
           <label className={styles.search}>
             <Search size={16} />
             <input
@@ -151,6 +279,13 @@ export default function AdminDirectory({ onPending }: { onPending: (count: numbe
               onChange={(event) => setText(event.target.value)}
             />
           </label>
+          <button
+            className={'work-btn ' + (query.admins_only ? '' : 'subtle')}
+            aria-pressed={query.admins_only}
+            onClick={() => setQuery((q) => ({ ...q, offset: 0, admins_only: !q.admins_only }))}
+          >
+            <ShieldCheck size={15} /> Admins only
+          </button>
           <button className="work-btn subtle" disabled={loading} onClick={() => setRefresh((r) => r + 1)}>
             <RefreshCw size={15} className={loading ? 'motion-safe:animate-spin' : ''} />
             Refresh
@@ -178,6 +313,15 @@ export default function AdminDirectory({ onPending }: { onPending: (count: numbe
             </button>
           </div>
         </div>
+        {notice && (
+          <div className={styles.notice} role="status">
+            <ShieldCheck size={16} />
+            <span>{notice}</span>
+            <button type="button" onClick={() => setNotice('')}>
+              Dismiss
+            </button>
+          </div>
+        )}
         {error && (
           <p className={styles.message} role="alert">
             {error}
@@ -212,16 +356,19 @@ export default function AdminDirectory({ onPending }: { onPending: (count: numbe
                         </th>
                       );
                     })}
+                    <th scope="col">Admin access</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.items.map((row) => (
-                    <tr key={row.username}>
+                    <tr key={row.user_id}>
                       <th scope="row">
                         <div className={styles.identity}>
                           <span aria-hidden="true">{row.username.slice(0, 2).toUpperCase()}</span>
                           <div>
                             <strong>{row.username}</strong>
+                            {row.role !== 'member' && <span className={styles.adminBadge}>Admin</span>}
+                            {row.is_self && <span className={styles.you}>You</span>}
                             {row.pending && <span className={styles.badge}>Request pending</span>}
                             <a href={'mailto:' + encodeURIComponent(row.email).replace('%40', '@')}>
                               {row.email}
@@ -245,6 +392,38 @@ export default function AdminDirectory({ onPending }: { onPending: (count: numbe
                         <b>{row.spent.toLocaleString()}</b>
                       </td>
                       <td data-label={columns.credits}>{row.credits?.toLocaleString() ?? 'No data'}</td>
+                      <td className={styles.access}>
+                        {row.role === 'configured_admin' ? (
+                          <span className={styles.protected} title="Managed in deployment settings">
+                            <LockKeyhole size={13} /> Protected
+                          </span>
+                        ) : row.is_self ? (
+                          <span className={styles.protected}>Your account</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className={styles.roleButton}
+                            disabled={loading}
+                            aria-label={
+                              (row.role === 'member' ? 'Make admin for ' : 'Remove admin for ') + row.username
+                            }
+                            onClick={() => {
+                              setNotice('');
+                              setTarget(row);
+                            }}
+                          >
+                            {row.role === 'member' ? (
+                              <>
+                                <ShieldPlus size={14} /> Make admin
+                              </>
+                            ) : (
+                              <>
+                                <ShieldMinus size={14} /> Remove admin
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -287,6 +466,17 @@ export default function AdminDirectory({ onPending }: { onPending: (count: numbe
             </p>
           ))}
       </section>
+      {target && (
+        <RoleDialog
+          member={target}
+          close={() => setTarget(undefined)}
+          onSaved={(message) => {
+            setTarget(undefined);
+            setNotice(message);
+            setRefresh((r) => r + 1);
+          }}
+        />
+      )}
       <p className="work-muted">
         Active time estimates focused portal use and pauses after one idle minute. “No data” means no
         measurement is available. Spending includes settled audits and comparisons after refunds. Balances

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 type Context = { params: Promise<{ path: string[] }> };
 const reads = /^(auth\/me|projects|billing|billing\/admin|approvals|feedback\/review)$/;
 const writes =
-  /^(auth\/(login|logout|signup|api-key|policy-key|activity)|projects|feedback\/label|billing\/(requests|admin\/users)|(?:billing\/admin|approvals)\/[a-f0-9]{32})$/;
+  /^(auth\/(login|logout|signup|api-key|policy-key|activity|admin-role)|projects|feedback\/label|billing\/(requests|admin\/users)|(?:billing\/admin|approvals)\/[a-f0-9]{32})$/;
 const cookie = {
   httpOnly: true,
   sameSite: 'lax',

@@ -102,17 +102,20 @@
   padding: 15px 10px;
   border-block-start: 1px solid rgb(var(--c-border));
 }
-@media (min-width: 1011px) {
+@media (min-width: 1121px) {
   .table th:first-child {
     padding-left: 23px;
-    width: 29%;
+    width: 25%;
   }
   .table :is(th, td):nth-child(n + 4) {
     text-align: right;
   }
   .table :is(th, td):last-child {
     padding-right: 23px;
-    width: 12%;
+    width: 166px;
+  }
+  .table :is(th, td):nth-child(6) {
+    width: 10%;
   }
 }
 .table thead th {
@@ -127,7 +130,7 @@
   display: inline-flex;
   white-space: nowrap;
 }
-.table button:hover,
+.table thead button:hover,
 .table [aria-sort] {
   color: rgb(var(--c-charcoal));
 }
@@ -169,15 +172,132 @@
   text-decoration: underline;
   color: rgb(var(--c-charcoal));
 }
-.badge {
+.badge,
+.adminBadge,
+.you {
   display: inline-block;
   padding: 2px 6px;
   border-radius: 6px;
   margin-left: 7px;
   font-weight: 680;
   font-size: 10px;
+}
+.badge {
   color: #9a3412;
   background: #ffedd5;
+}
+.adminBadge {
+  color: #11653e;
+  background: rgb(var(--c-sage-light));
+}
+:global(.dark) .adminBadge {
+  color: #62e3a5;
+}
+.you {
+  color: rgb(var(--c-muted));
+  border: 1px solid rgb(var(--c-border-dark));
+}
+.protected {
+  color: rgb(var(--c-muted));
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.roleButton {
+  background: rgb(var(--c-surface));
+  border: 1px solid rgb(var(--c-border-dark));
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 690;
+}
+.roleButton:hover {
+  border-color: rgb(var(--c-terra));
+}
+.notice {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 22px;
+  font-size: 13px;
+  font-weight: 640;
+  overflow-wrap: anywhere;
+  background: rgb(var(--c-sage-light));
+}
+.notice button {
+  margin-left: auto;
+  text-decoration: underline;
+}
+.dialog {
+  margin: auto;
+  width: min(450px, 92vw);
+  max-height: 90dvh;
+  overscroll-behavior: contain;
+  border: 1px solid rgb(var(--c-border));
+  border-radius: 20px;
+  color: rgb(var(--c-charcoal));
+  background: rgb(var(--c-surface));
+  box-shadow: 0 20px 80px #0002;
+}
+.dialog::backdrop {
+  background: #07090db0;
+  backdrop-filter: blur(4px);
+}
+.dialog form {
+  padding: clamp(16px, 4vw, 26px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.dialog h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+  font-weight: 760;
+  letter-spacing: -0.04em;
+}
+.dialog h2 svg {
+  flex-shrink: 0;
+  color: rgb(var(--c-terra));
+}
+.account {
+  display: grid;
+  padding: 12px 15px;
+  background: rgb(var(--c-warm));
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.account span {
+  color: rgb(var(--c-muted));
+  font-size: 13px;
+}
+.caution {
+  background: rgb(var(--c-amber-light));
+  padding: 10px 12px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+.dialog label {
+  font-size: 13px;
+  font-weight: 670;
+}
+.dialog input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  font-size: 16px;
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
 }
 .message {
   text-align: center;
@@ -197,7 +317,7 @@
 .pagination button {
   padding: 8px 10px;
 }
-@media (max-width: 1010px) {
+@media (max-width: 1120px) {
   .summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
@@ -240,10 +360,31 @@
     font-size: 11px;
     margin-bottom: 3px;
   }
+  .table .access {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .table .access:before {
+    content: 'Admin access';
+    font-size: 12px;
+    margin-bottom: 0;
+  }
 }
 @media (max-width: 700px) {
   .toolbar {
     padding: 16px;
+  }
+  .toolbar h2 {
+    width: 100%;
+  }
+  .toolbar > button {
+    flex: 1;
+    white-space: nowrap;
+    padding-inline: 8px;
   }
   .search,
   .mobileSort {
