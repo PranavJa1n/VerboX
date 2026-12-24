@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from backend.auth.deps import get_current_user
@@ -18,6 +19,20 @@ def _with_project_filter(query: dict, project: Optional[str]) -> dict:
 
 def span_key(doc):
     return (doc.get("project", "default"), doc.get("trace_id"), doc.get("span_id"))
+
+
+def _instant(value):
+    """Return an unambiguous timestamp, including milliseconds, for a recorded event."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat(timespec="milliseconds")
 
 
 @router.get("/stats")
@@ -79,6 +94,11 @@ async def get_verdicts(
             v_type = v.get("verdict_type", "step")
             flags = v.get("flags", [])
             evaluated_at = v.get("evaluated_at")
+            identity = {
+                "project": v.get("project", "default"),
+                "spanId": v.get("span_id"),
+                "evaluatedAt": _instant(evaluated_at),
+            }
             time_str = (
                 evaluated_at.strftime("%H:%M:%S UTC")
                 if hasattr(evaluated_at, "strftime")
@@ -91,6 +111,7 @@ async def get_verdicts(
                     continue
                 rows.append(
                     {
+                        **identity,
                         "id": v.get("verdict_id"),
                         "time": time_str,
                         "trace": v.get("trace_id", ""),
@@ -127,11 +148,14 @@ async def get_verdicts(
 
                 rows.append(
                     {
+                        **identity,
                         "id": v.get("verdict_id"),
                         "time": time_str,
                         "trace": v.get("trace_id", ""),
-                        "agent": span.get("agent_id", "unknown"),
-                        "tool": span.get("gen_ai.tool.name", span.get("tool_name", "unknown")),
+                        "agent": span.get("agent_id", v.get("agent_id", "unknown")),
+                        "tool": span.get(
+                            "gen_ai.tool.name", span.get("tool_name", v.get("tool_name", "unknown"))
+                        ),
                         "rule": rule,
                         "decision": decision,
                         "severity": severity,
@@ -260,8 +284,10 @@ async def get_contradictions(
                     {
                         "id": f"{v.get('verdict_id', '')}_{idx}" if idx > 0 else v.get("verdict_id", ""),
                         "verdictId": v.get("verdict_id", ""),
+                        "project": v.get("project", "default"),
                         "traceId": tid,
                         "text": flag.get("reason", ""),
+                        "statements": flag.get("statements", []),
                         "sim": str(round(flag.get("severity", 0.0), 2)),
                         "severity": flag.get("severity", 0.0),
                         "judgeModel": v.get("judge_model", "gpt-4o"),
@@ -277,108 +303,137 @@ async def get_contradictions(
 
 @router.get("/topology")
 async def get_topology(
-    trace_id: Optional[str] = None,
+    trace_id: Optional[str] = Query(default=None, max_length=160),
     project: Optional[str] = Query(default=None),
+    trace_project: Optional[str] = Query(default=None, max_length=60),
     user: dict = Depends(get_current_user),
 ):
-    try:
-        username = user["username"]
-        recent_spans = (
-            await mongo_client.traces.find(
-                _with_project_filter({"username": username}, project),
-                {"trace_id": 1, "start_time": 1, "project": 1},
+    username = user["username"]
+    scope = _with_project_filter({"username": username}, project)
+    # The picker needs only the most recent call per run. Never load payloads for
+    # every candidate trace. OTel names are literal dotted MongoDB field names.
+    cursor = await mongo_client.traces.aggregate(
+        [
+            {"$match": scope},
+            {"$sort": {"start_time": -1, "_id": -1}},
+            {"$limit": 200},
+            {
+                "$project": {
+                    "project": 1,
+                    "trace_id": 1,
+                    "start_time": 1,
+                    "agent_id": 1,
+                    "tool": {"$ifNull": [{"$getField": "gen_ai.tool.name"}, "$tool_name"]},
+                }
+            },
+        ]
+    )
+    recent = []
+    seen = set()
+    async for span in cursor:
+        name, tid = span.get("project", "default"), span.get("trace_id")
+        if not tid or (name, tid) in seen:
+            continue
+        seen.add((name, tid))
+        recent.append(
+            {
+                "project": name,
+                "trace_id": tid,
+                "last_start": _instant(span.get("start_time")),
+                "tool": span.get("tool") or "unknown",
+                "agent": span.get("agent_id") or "unknown",
+            }
+        )
+        if len(recent) == 20:
+            break
+
+    tid = trace_id or (recent[0]["trace_id"] if recent else None)
+    active_project = project if project and project != "all" else trace_project
+    if tid and not active_project:
+        active_project = next((row["project"] for row in recent if row["trace_id"] == tid), None)
+        if not active_project:
+            latest = await mongo_client.traces.find_one(
+                {"username": username, "trace_id": tid}, {"project": 1}, sort=[("start_time", -1)]
             )
-            .sort("start_time", -1)
-            .limit(200)
-            .to_list(length=200)
-        )
+            if latest:
+                active_project = latest.get("project", "default")
 
-        seen = set()
-        traces: list[str] = []
-        for s in recent_spans:
-            tid = s.get("trace_id")
-            if tid and tid not in seen:
-                seen.add(tid)
-                traces.append(tid)
-            if len(traces) >= 20:
-                break
-
-        active_trace_id = trace_id if trace_id in seen else (traces[0] if traces else None)
-        if not active_trace_id:
-            return {"traces": [], "active_trace_id": None, "nodes": [], "edges": [], "steps": []}
-
-        active_project = next(
-            s.get("project", "default") for s in recent_spans if s["trace_id"] == active_trace_id
-        )
+    # Scope the selected run independently of the recent list so a linked audit
+    # can open an older trace. A miss must never silently display a different run.
+    spans = []
+    if tid and active_project and active_project != "all":
+        active_project = normalize_project_name(active_project)
         spans = (
             await mongo_client.traces.find(
-                _with_project_filter({"username": username, "trace_id": active_trace_id}, active_project)
+                _with_project_filter({"username": username, "trace_id": tid}, active_project)
             )
-            .sort("start_time", 1)
-            .to_list(length=200)
+            .sort([("start_time", 1), ("_id", 1)])
+            .to_list(length=201)
         )
 
-        span_ids = [s.get("span_id") for s in spans if s.get("span_id")]
-        flagged_spans = set()
-        if span_ids:
-            verdicts = await mongo_client.verdicts.find(
-                _with_project_filter(
-                    {
-                        "username": username,
-                        "trace_id": active_trace_id,
-                        "span_id": {"$in": span_ids},
-                        "flags": {"$ne": []},
-                    },
-                    active_project,
-                )
-            ).to_list(length=None)
-            flagged_spans = {v["span_id"] for v in verdicts if v.get("span_id")}
+    truncated = len(spans) > 200
+    spans = spans[:200]
+    agents = {s["span_id"]: s.get("agent_id", "unknown") for s in spans if s.get("span_id")}
+    audits = {}
+    if agents:
+        query = _with_project_filter(
+            {
+                "username": username,
+                "trace_id": tid,
+                "span_id": {"$in": list(agents)},
+                "verdict_type": "step",
+            },
+            active_project,
+        )
+        async for audit in mongo_client.verdicts.find(
+            query, {"span_id": 1, "verdict_id": 1, "flags": 1}
+        ).sort("evaluated_at", -1):
+            audits.setdefault(audit["span_id"], audit)
 
-        nodes_map: dict = {}
-        edges: list[dict] = []
-        steps: list[dict] = []
-        prev_agent: Optional[str] = None
-
-        for s in spans:
-            agent = s.get("agent_id", "unknown")
-            tool = s.get("gen_ai.tool.name", s.get("tool_name", "unknown"))
-            sid = s.get("span_id", "")
-            is_flagged = sid in flagged_spans
-
-            if agent not in nodes_map:
-                nodes_map[agent] = {"agent": agent, "calls": 0, "flagged": 0, "tools": []}
-            nodes_map[agent]["calls"] += 1
-            if is_flagged:
-                nodes_map[agent]["flagged"] += 1
-            if tool not in nodes_map[agent]["tools"]:
-                nodes_map[agent]["tools"].append(tool)
-
-            if prev_agent and prev_agent != agent:
-                edges.append({"from": prev_agent, "to": agent, "tool": tool})
-            prev_agent = agent
-
-            start_t = s.get("start_time")
-            steps.append(
-                {
-                    "span_id": sid,
-                    "agent": agent,
-                    "tool": tool,
-                    "arguments": s.get("gen_ai.tool.call.arguments", s.get("tool_arguments", {})),
-                    "result": s.get("gen_ai.tool.call.result", s.get("tool_result")),
-                    "reasoning_snippet": s.get("reasoning_snippet"),
-                    "flagged": is_flagged,
-                    "time": start_t.strftime("%H:%M:%S UTC")
-                    if hasattr(start_t, "strftime")
-                    else str(start_t or "")[:19],
-                }
-            )
-
-        return {
-            "traces": traces,
-            "active_trace_id": active_trace_id,
-            "nodes": list(nodes_map.values()),
-            "edges": edges,
-            "steps": steps,
-        }
-    except Exception:
-        raise HTTPException(status_code=500, detail="Unable to load dashboard data.")
+    nodes: dict = {}
+    edges = []
+    steps = []
+    for span in spans:
+        agent = span.get("agent_id", "unknown")
+        tool = span.get("gen_ai.tool.name", span.get("tool_name", "unknown"))
+        sid = span.get("span_id", "")
+        parent = span.get("parent_span_id")
+        audit = audits.get(sid)
+        flags = audit.get("flags", []) if audit else []
+        node = nodes.setdefault(agent, {"agent": agent, "calls": 0, "flagged": 0, "tools": []})
+        node["calls"] += 1
+        node["flagged"] += int(bool(flags))
+        if tool not in node["tools"]:
+            node["tools"].append(tool)
+        # Adjacent timestamps do not establish a causal relationship.
+        if parent in agents and agents[parent] != agent:
+            edges.append({"from": agents[parent], "to": agent, "tool": tool})
+        start = _instant(span.get("start_time"))
+        steps.append(
+            {
+                "span_id": sid,
+                "parent_span_id": parent,
+                "agent": agent,
+                "tool": tool,
+                "arguments": span.get("gen_ai.tool.call.arguments", span.get("tool_arguments", {})),
+                "result": span.get("gen_ai.tool.call.result", span.get("tool_result")),
+                "reasoning_snippet": span.get("reasoning_snippet"),
+                "flagged": bool(flags),
+                "flags": flags,
+                "verdict_id": audit.get("verdict_id") if audit else None,
+                "audit": "flagged" if flags else "clean" if audit else "unassessed",
+                "time": start[11:19] + " UTC" if start else "",
+                "start_time": start,
+                "end_time": _instant(span.get("end_time")),
+            }
+        )
+    return {
+        "traces": list(dict.fromkeys(row["trace_id"] for row in recent)),
+        "recent": recent,
+        "truncated": truncated,
+        "active_trace_id": tid if spans else None,
+        "active_project": active_project if spans else None,
+        "nodes": list(nodes.values()),
+        "edges": edges,
+        "steps": steps,
+    }

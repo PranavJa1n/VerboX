@@ -477,3 +477,72 @@ def test_project_recency_uses_incoming_requests_not_creation_or_policy_changes(c
     }
     assert client.post(BASE + "/traces/", headers=key, json=span).status_code == 202
     assert listing()["recent_project"] == "first"
+
+
+def test_trace_timing_and_identity(client):
+    from datetime import timedelta
+
+    headers = register(client, "timeline")
+    scope = {"username": "timeline", "trace_id": "shared"}
+    at = datetime(2026, 1, 1, 0, 0, 0, 763000, tzinfo=timezone.utc)
+
+    def add(project, span, agent, start, **other):
+        client.db.traces.insert_one(
+            {
+                **scope,
+                "project": project,
+                "span_id": span,
+                "agent_id": agent,
+                "gen_ai.tool.name": "fetch_" + span,
+                "start_time": at + timedelta(milliseconds=start),
+                "end_time": at + timedelta(milliseconds=start + 500),
+                **other,
+            }
+        )
+
+    add("one", "a", "alpha", 0)
+    add("one", "b", "beta", 200)
+    add("one", "c", "gamma", 300, parent_span_id="a")
+    add("two", "a", "other", 600)
+    add("one", "private", "private", 1000, username="stranger")
+    for project, span, flags in [
+        ("one", "a", []),
+        ("one", "c", [{"type": "risky", "severity": 0.9, "reason": "Error"}]),
+        ("two", "a", [{"type": "other"}]),
+    ]:
+        client.db.verdicts.insert_one(
+            {
+                **scope,
+                "project": project,
+                "span_id": span,
+                "flags": flags,
+                "verdict_id": project + span,
+                "verdict_type": "step",
+                "evaluated_at": at,
+            }
+        )
+
+    def topology(**params):
+        response = client.get(BASE + "/metrics/topology", headers=headers, params=params)
+        assert response.status_code == 200
+        return response.json()
+
+    data = topology(project="all")
+    assert [x["project"] for x in data["recent"]] == ["two", "one"]
+    assert data["active_project"] == "two" and data["recent"][0]["tool"] == "fetch_a"
+    data = topology(project="all", trace_project="one", trace_id="shared")
+    assert [s["audit"] for s in data["steps"]] == ["clean", "unassessed", "flagged"]
+    assert data["edges"] == [{"from": "alpha", "to": "gamma", "tool": "fetch_c"}]
+    assert data["steps"][0]["start_time"] == "2026-01-01T00:00:00.763+00:00"
+    assert data["steps"][0]["end_time"] == "2026-01-01T00:00:01.263+00:00"
+    assert data["steps"][2]["flags"][0]["reason"] == "Error"
+    assert topology(project="one", trace_id="missing")["active_trace_id"] is None
+    feed = client.get(BASE + "/metrics/verdicts?project=one", headers=headers).json()["items"]
+    assert {v["spanId"] for v in feed} == {"a", "c"}
+    assert all(v["project"] == "one" and v["evaluatedAt"] for v in feed)
+
+    for i in range(21):
+        add("one", "v", "worker", 1000 + i, trace_id=str(i))
+    older = topology(project="one", trace_project="two", trace_id="shared")
+    assert "shared" not in older["traces"]
+    assert older["active_project"] == "one" and len(older["steps"]) == 3
