@@ -3,10 +3,11 @@
 import { useState } from 'react';
 import { useDashboard } from '@/lib/dashboard-store';
 import { api, errorMessage, utc } from '@/lib/api';
+import { displayName, timestamp } from '@/lib/trace-view';
+import { Identifiers, TraceLink } from '../TraceContext';
 
 export default function HitlQueue() {
-  const { state, reviewed, setReviewed, refresh } = useDashboard();
-  const [notes, setNotes] = useState<Record<string, string>>({});
+  const { state, reviewed, setReviewed, refresh, notes, setNotes } = useDashboard();
   const [submitting, setSubmitting] = useState('');
   const [error, setError] = useState('');
   const { approvals, stats, reviewFeed, agreementMetrics: metrics } = state;
@@ -24,6 +25,11 @@ export default function HitlQueue() {
     try {
       if (approval) await api('approvals/' + id, { decision: choice, note });
       else await api('feedback/label', { verdict_id: id, reviewer_verdict: choice, correction_note: note });
+      setNotes((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
       await refresh();
     } catch (e) {
       setError(errorMessage(e));
@@ -139,16 +145,22 @@ export default function HitlQueue() {
           span = v.span_context;
         return (
           <article key={id} className="work-card space-y-4">
-            <div className="work-muted">
-              {v.project || 'default'} · Trace {v.trace_id} · {utc(v.evaluated_at)}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 [overflow-wrap:anywhere]">
+                <h2>
+                  {span
+                    ? displayName(span.tool_name, true)
+                    : v.verdict_type === 'contradiction'
+                      ? 'Conflicting claims'
+                      : 'Tool audit'}
+                </h2>
+                <p className="work-muted">
+                  {span && displayName(span.agent_id) + ' · '}
+                  {v.project || 'default'} · {timestamp(v.evaluated_at)}
+                </p>
+              </div>
+              <TraceLink trace={v.trace_id} project={v.project} span={v.span_id} />
             </div>
-            <h2>
-              {span
-                ? span.agent_id + ' / ' + span.tool_name
-                : v.verdict_type === 'contradiction'
-                  ? 'Conflicting claims'
-                  : 'Tool audit'}
-            </h2>
             {v.flags.map((f, i) => (
               <div key={i} className="rounded-lg bg-cream-warm p-4">
                 <strong>
@@ -162,12 +174,24 @@ export default function HitlQueue() {
                 ))}
               </div>
             ))}
-            {span && (
-              <details>
-                <summary className="cursor-pointer">Arguments and result</summary>
-                <pre>{JSON.stringify({ arguments: span.arguments, result: span.result }, null, 2)}</pre>
-              </details>
-            )}
+            <details>
+              <summary className="cursor-pointer">{span ? 'Arguments, result and IDs' : 'Audit IDs'}</summary>
+              {span && (
+                <pre>
+                  {JSON.stringify(
+                    {
+                      agent: span.agent_id,
+                      tool: span.tool_name,
+                      arguments: span.arguments,
+                      result: span.result,
+                    },
+                    null,
+                    2,
+                  )}
+                </pre>
+              )}
+              <Identifiers trace={v.trace_id} span={v.span_id} verdict={id} />
+            </details>
             {v.human_label ? (
               <p>
                 {v.human_label.reviewer} · {v.human_label.reviewer_verdict.replaceAll('_', ' ')} ·{' '}

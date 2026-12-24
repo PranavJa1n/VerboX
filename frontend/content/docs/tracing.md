@@ -45,4 +45,8 @@ One span costs one audit credit. Completing a trace can use up to eight addition
 
 ## Inspect an audit
 
-Select the project in the [dashboard](/). Use **Trace map** to follow the run across agents and **Decisions** to inspect individual calls. Check the original tool result before submitting feedback on a verdict.
+Select your project in the [dashboard](/). Open **Decisions** or **Review queue** and choose **View trace** to inspect the call in context. Check the original result before submitting feedback. A policy block can happen before a tool runs, so it may have no recorded span.
+
+In **Trace map**, each row shows one tool call. The bar starts when the call began and its length shows how long the call took. Calls can overlap. The elapsed time runs from the earliest start to the latest end, including gaps. An agent change alone does not establish a handoff. **No audit** means VerboX has no verdict for that call yet.
+
+Expand a call and open **IDs and exact timing** to copy the trace ID for the run or the span ID for the individual call. You can search recent decisions by either ID. Paste the full trace ID in **Recent traces** to open an older run. The timeline shows up to the first 200 calls.

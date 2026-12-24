@@ -55,7 +55,11 @@ export async function GET(req: NextRequest) {
       const url = new URL(base + '/' + path);
       if (project) url.searchParams.set('project', project);
       if (name === 'approvals' && section !== 'hitl') url.searchParams.set('summary', 'true');
-      if (name === 'topology' && trace) url.searchParams.set('trace_id', trace);
+      if (name === 'topology' && trace) {
+        url.searchParams.set('trace_id', trace);
+        const traceProject = req.nextUrl.searchParams.get('trace_project');
+        if (project === 'all' && traceProject) url.searchParams.set('trace_project', traceProject);
+      }
       if (name === 'reviewFeed' && req.nextUrl.searchParams.get('reviewed') === 'true') {
         url.searchParams.set('state', 'reviewed');
       }

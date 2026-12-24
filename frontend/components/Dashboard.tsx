@@ -13,6 +13,7 @@ import SwarmTopology from './tabs/SwarmTopology';
 
 function DashboardShell() {
   const { state, ready, tab, setTab, error, refresh } = useDashboard();
+  const switchingTrace = tab === 'swarm' && state.topology && state.project === state.selectedProject;
   const [keysOpen, setKeysOpen] = useState(false);
   return (
     <>
@@ -27,10 +28,10 @@ function DashboardShell() {
             </button>
           </div>
         )}
-        {!ready && !error && (
+        {!ready && !switchingTrace && !error && (
           <p className="py-16 text-center text-sm text-charcoal-muted">Loading workspace…</p>
         )}
-        {ready && (
+        {(ready || switchingTrace) && (
           <>
             {tab === 'overview' && <Overview onKeys={() => setKeysOpen(true)} />}
             {tab === 'policy' && <PolicyFeed />}

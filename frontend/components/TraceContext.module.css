@@ -1,0 +1,84 @@
+.identifier,
+.identifier button,
+.traceLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.identifier {
+  color: rgb(var(--c-charcoal));
+  vertical-align: middle;
+}
+.identifier code {
+  font:
+    500 12px/1.6 var(--font-code),
+    monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+  white-space: pre-wrap;
+}
+.identifier button {
+  color: rgb(var(--c-muted));
+  padding: 5px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.identifier button:hover,
+.traceLink:hover {
+  background: rgb(var(--c-border));
+  color: rgb(var(--c-charcoal));
+}
+.traceLink {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 10px;
+  white-space: nowrap;
+  border: 1px solid rgb(var(--c-border));
+  background: rgb(var(--c-surface));
+  border-radius: 8px;
+  line-height: 1.5;
+}
+.ids {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.ids > div {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.ids dt {
+  min-width: 100px;
+  font-size: 12px;
+  font-weight: 590;
+  color: rgb(var(--c-muted));
+}
+.ids dd {
+  min-width: 0;
+  max-width: 100%;
+}
+.payload {
+  min-width: 0;
+}
+.payload h4 {
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.payload pre {
+  font:
+    450 12px/1.68 var(--font-code),
+    monospace;
+  overflow: auto;
+  max-height: 250px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #131416;
+  color: #f3f3f4;
+  padding: 14px;
+  border-radius: 10px;
+}

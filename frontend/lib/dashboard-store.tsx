@@ -32,10 +32,15 @@ type Data = {
   pollIntervalMs: number;
 };
 
-function dashboardUrl(tab: TabId, project: string, trace: string, reviewed: boolean) {
+type TraceSelection = { id: string; project?: string; span?: string | null };
+
+function dashboardUrl(tab: TabId, project: string, trace: TraceSelection | undefined, reviewed: boolean) {
   const params = new URLSearchParams({ section: tab });
   if (project) params.set('project', project);
-  if (tab === 'swarm' && trace) params.set('trace_id', trace);
+  if (tab === 'swarm' && trace) {
+    params.set('trace_id', trace.id);
+    if (project === 'all' && trace.project) params.set('trace_project', trace.project);
+  }
   if (tab === 'hitl' && reviewed) params.set('reviewed', 'true');
   return 'dashboard?' + params;
 }
@@ -43,13 +48,15 @@ function dashboardUrl(tab: TabId, project: string, trace: string, reviewed: bool
 function useWorkspace() {
   const [tab, setTab] = useState<TabId>('overview');
   const [selectedProject, selectProject] = useState('');
-  const [selectedTraceId, selectTrace] = useState('');
+  const [selectedTrace, selectTrace] = useState<TraceSelection>();
   const [reviewed, setReviewed] = useState(false);
+  // Keep unsent review notes in memory when a reviewer opens the linked trace.
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [snapshot, setSnapshot] = useState<{ url: string; data: Data; updated: string }>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const sequence = useRef(0);
-  const url = dashboardUrl(tab, selectedProject, selectedTraceId, reviewed);
+  const url = dashboardUrl(tab, selectedProject, selectedTrace, reviewed);
   const ready = snapshot?.url === url;
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
@@ -61,8 +68,17 @@ function useWorkspace() {
         // keeps auto-selecting until the first real project arrives.
         const project = selectedProject || data.project || '';
         if (project !== selectedProject) selectProject(project);
+        let trace = selectedTrace;
+        if (tab === 'swarm' && data.topology?.active_trace_id && !trace?.project) {
+          trace = {
+            id: data.topology.active_trace_id,
+            project: data.topology.active_project || project,
+            span: trace?.span,
+          };
+          selectTrace(trace);
+        }
         setSnapshot({
-          url: dashboardUrl(tab, project, selectedTraceId, reviewed),
+          url: dashboardUrl(tab, project, trace, reviewed),
           data,
           updated: new Date().toLocaleTimeString(),
         });
@@ -73,7 +89,7 @@ function useWorkspace() {
     } finally {
       if (sequence.current === request) setLoading(false);
     }
-  }, [url, selectedProject, tab, selectedTraceId, reviewed]);
+  }, [url, selectedProject, tab, selectedTrace, reviewed]);
 
   const interval = snapshot?.data.pollIntervalMs || 15000;
   useEffect(() => {
@@ -103,7 +119,7 @@ function useWorkspace() {
   const state = {
     ...data,
     selectedProject,
-    selectedTraceId,
+    selectedTrace,
     online: !error,
     lastUpdated: snapshot?.updated,
     projects: data?.projects || [],
@@ -122,16 +138,21 @@ function useWorkspace() {
     setTab,
     reviewed,
     setReviewed,
-    selectTrace,
+    notes,
+    setNotes,
+    openTrace(id: string, project?: string, span?: string | null) {
+      selectTrace({ id, project, span });
+      setTab('swarm');
+    },
     ready,
     selectProject(name: string) {
-      selectTrace('');
+      selectTrace(undefined);
       selectProject(name);
     },
     async createProject(name: string) {
       try {
         const project = await api<ProjectItem>('projects', { name });
-        selectTrace('');
+        selectTrace(undefined);
         selectProject(project.name);
         return { ok: true };
       } catch (err) {

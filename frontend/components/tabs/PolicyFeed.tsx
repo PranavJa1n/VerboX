@@ -1,208 +1,236 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { BADGES } from '@/lib/badges';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import { useDashboard } from '@/lib/dashboard-store';
 import type { FeedRow } from '@/lib/types';
+import { displayName, timestamp } from '@/lib/trace-view';
+import { utc } from '@/lib/api';
+import { Identifiers, Payload, TraceLink } from '../TraceContext';
+import s from './Decisions.module.css';
+
+const names = { blocked: 'Blocked', flagged: 'Flagged', cached: 'Cache hit', clean: 'Clean' };
+function Outcome({ row }: { row: FeedRow }) {
+  return (
+    <span className={s.outcome} data-status={row.decision}>
+      {names[row.decision]}
+    </span>
+  );
+}
+function TraceAction({ row }: { row: FeedRow }) {
+  if (row.verdictType === 'guardrail')
+    return <span className={s.muted}>{row.decision === 'cached' ? 'Cache lookup' : 'Policy check'}</span>;
+  return <TraceLink trace={row.trace} span={row.spanId} project={row.project} />;
+}
+
+function DecisionDetails({ row, close }: { row: FeedRow; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const guard = row.verdictType === 'guardrail';
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      className={s.dialog}
+      ref={dialog}
+      aria-label="Decision details"
+      onClose={close}
+      onClick={(event) => {
+        if (event.target === dialog.current) close();
+      }}
+    >
+      <article>
+        <div className={s.dialogHead}>
+          <Outcome row={row} />
+          <span>
+            {row.project} · {row.evaluatedAt ? utc(row.evaluatedAt) : row.time}
+          </span>
+          <button type="button" aria-label="Close decision" onClick={close}>
+            <X size={19} />
+          </button>
+        </div>
+        <div>
+          <h2>{displayName(row.tool, true)}</h2>
+          <p>
+            {displayName(row.agent)} · {displayName(row.rule)} · Severity {Math.round(row.severity * 100)}%
+          </p>
+        </div>
+        {row.reason && (
+          <section className={s.reason}>
+            <h3>{guard ? 'Policy decision' : 'Audit finding'}</h3>
+            <p>{row.reason}</p>
+          </section>
+        )}
+        {row.flags
+          ?.filter(
+            (flag) => flag.type !== row.rule || flag.reason !== row.reason || flag.severity !== row.severity,
+          )
+          .map((flag, i) => (
+            <section key={i}>
+              <h3>
+                {displayName(flag.type)} · {Math.round(100 * flag.severity)}% severity
+              </h3>
+              <p>{flag.reason}</p>
+            </section>
+          ))}
+        <div className={s.payloads}>
+          <Payload title="Arguments" value={row.arguments} />
+          <Payload
+            title={row.decision === 'cached' ? 'Cached result' : 'Result'}
+            value={row.result ?? (row.decision === 'blocked' ? 'Blocked before execution' : null)}
+          />
+        </div>
+        {row.reasoningSnippet && <Payload title="Recorded agent note" value={row.reasoningSnippet} />}
+        <div className={s.debug}>
+          <div className={s.debugTitle}>
+            <h3>Developer details</h3>
+            <TraceAction row={row} />
+          </div>
+          <div>
+            Tool <code>{row.tool}</code> · Agent <code>{row.agent}</code>
+          </div>
+          <div>
+            Rule <code>{row.rule}</code> · Judge <code>{row.judgeModel || 'Unknown'}</code>{' '}
+            {row.promptVersion}
+          </div>
+          <Identifiers
+            trace={guard ? null : row.trace}
+            source={guard ? row.trace : undefined}
+            span={row.spanId}
+            verdict={row.id}
+          />
+        </div>
+      </article>
+    </dialog>
+  );
+}
 
 export default function PolicyFeed() {
   const { state } = useDashboard();
-  const [severityFilter, setSeverityFilter] = useState<'all' | '0.8' | '0.5'>('all');
-  const [decisionFilter, setDecisionFilter] = useState<string>('all');
+  const [severity, setSeverity] = useState('all');
+  const [decision, setDecision] = useState('all');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<FeedRow | null>(null);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return state.feed.filter((r) => {
-      if (severityFilter === '0.8' && r.severity <= 0.8) return false;
-      if (severityFilter === '0.5' && r.severity <= 0.5) return false;
-      if (decisionFilter !== 'all' && r.decision !== decisionFilter) return false;
-      if (q) {
-        const hay = `${r.trace} ${r.tool} ${r.agent} ${r.rule} ${r.reason || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [state.feed, severityFilter, decisionFilter, search]);
-
+  const term = search.trim().toLowerCase();
+  const filtered = state.feed.filter((row) => {
+    if (severity !== 'all' && row.severity <= Number(severity)) return false;
+    if (decision !== 'all' && row.decision !== decision) return false;
+    return (
+      !term ||
+      [
+        row.project,
+        row.trace,
+        row.id,
+        row.spanId,
+        row.agent,
+        row.tool,
+        row.rule,
+        row.reason,
+        displayName(row.tool),
+        displayName(row.agent),
+        displayName(row.rule),
+      ].some((value) => value?.toLowerCase().includes(term))
+    );
+  });
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-cream-surface border border-cream-border p-4 rounded-[4px] shadow-sm">
-        <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
-          <span className="text-charcoal-muted font-medium">FILTER:</span>
-          <select
-            value={severityFilter}
-            onChange={(e) => setSeverityFilter(e.target.value as 'all' | '0.8' | '0.5')}
-            className="bg-cream-warm border border-cream-border rounded-[4px] px-3 py-1.5 text-charcoal focus:outline-none font-medium"
-          >
-            <option value="all">All Severities</option>
-            <option value="0.8">Critical (&gt;0.8)</option>
-            <option value="0.5">Warning (&gt;0.5)</option>
-          </select>
-          <select
-            value={decisionFilter}
-            onChange={(e) => setDecisionFilter(e.target.value)}
-            className="bg-cream-warm border border-cream-border rounded-[4px] px-3 py-1.5 text-charcoal focus:outline-none font-medium"
-          >
-            <option value="all">All Decisions</option>
-            <option value="blocked">Blocked Only</option>
-            <option value="flagged">Audit flags</option>
-            <option value="cached">Cache Hit</option>
-            <option value="clean">Clean audits</option>
-          </select>
+    <div className={s.feed}>
+      <h1 className="work-title">Decisions</h1>
+      <p className="work-muted">
+        Inspect a policy decision or audit. Open a trace to see the surrounding calls.
+      </p>
+      <section className={s.panel}>
+        <div className={s.toolbar}>
+          <label className={s.search}>
+            <Search size={16} />
+            <input
+              type="search"
+              placeholder="Search by tool, agent, rule or ID"
+              aria-label="Search decisions by tool, agent, rule or ID"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+          <label className={s.select}>
+            <select
+              aria-label="Filter outcomes"
+              value={decision}
+              onChange={(e) => setDecision(e.target.value)}
+            >
+              <option value="all">All outcomes</option>
+              {Object.entries(names).map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={14} />
+          </label>
+          <label className={s.select}>
+            <select
+              aria-label="Filter severity"
+              value={severity}
+              onChange={(e) => setSeverity(e.target.value)}
+            >
+              <option value="all">All severities</option>
+              <option value="0.8">Above 80%</option>
+              <option value="0.5">Above 50%</option>
+            </select>
+            <ChevronDown size={14} />
+          </label>
         </div>
-        <div className="flex items-center space-x-3">
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search trace_id, agent, or tool..."
-            className="bg-cream-warm border border-cream-border text-xs font-mono rounded-[4px] px-3.5 py-1.5 text-charcoal placeholder-charcoal-subtle focus:outline-none w-64"
-          />
-        </div>
-      </div>
-
-      <div className="bg-cream-surface border border-cream-border rounded-[4px] overflow-x-auto shadow-sm">
-        <table className="w-full text-left text-xs font-mono">
+        <table aria-label="Recent decisions" className={s.table}>
           <thead>
-            <tr className="bg-cream-warm border-b border-cream-border text-charcoal-muted">
-              {['TIMESTAMP', 'TRACE ID', 'AGENT ID', 'TOOL NAME', 'POLICY RULE', 'DECISION', 'SEVERITY'].map((h) => (
-                <th key={h} className="p-3.5 font-normal">{h}</th>
+            <tr>
+              {['Tool / Agent', 'Outcome', 'Rule or finding', 'Severity', 'Time', 'Context', ''].map((h) => (
+                <th key={h}>{h}</th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-cream-border text-charcoal">
-            {filtered.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="p-8 text-center text-charcoal-subtle">
-                  {state.feed.length === 0
-                    ? state.online
-                      ? 'No decisions recorded yet.'
-                      : 'Backend offline. Retry to load decisions.'
-                    : 'No verdicts match the current filters.'}
+          <tbody>
+            {filtered.map((row) => (
+              <tr key={row.id} onClick={() => setSelected(row)}>
+                <th scope="row">
+                  <button type="button" title={row.tool} aria-label={'Inspect ' + row.tool + ' decision'}>
+                    {displayName(row.tool, true)}
+                  </button>
+                  <small title={row.agent}>
+                    {displayName(row.agent)}
+                    {state.selectedProject === 'all' ? ' · ' + row.project : ''}
+                  </small>
+                </th>
+                <td>
+                  <Outcome row={row} />
+                </td>
+                <td>{row.decision === 'clean' ? 'No flags' : displayName(row.rule)}</td>
+                <td>
+                  <span>Severity </span>
+                  {Math.round(100 * row.severity)}%
+                </td>
+                <td title={row.evaluatedAt ? utc(row.evaluatedAt) : row.time}>
+                  {row.evaluatedAt ? timestamp(row.evaluatedAt) : row.time}
+                </td>
+                <td onClick={(e) => e.stopPropagation()}>
+                  <TraceAction row={row} />
+                </td>
+                <td>
+                  <ChevronRight size={15} />
                 </td>
               </tr>
-            ) : (
-              filtered.map((r) => {
-                const b = BADGES[r.decision] ?? BADGES.blocked;
-                return (
-                  <tr
-                    key={r.id}
-                    onClick={() => setSelected(r)}
-                    title="Click to inspect full details"
-                    className={'cursor-pointer hover:bg-cream-warm/70 transition-colors ' + (r.isNew ? 'flash' : '')}
-                  >
-                    <td className="p-3.5 text-charcoal-muted whitespace-nowrap">{r.time}</td>
-                    <td className="p-3.5 text-terracotta font-medium whitespace-nowrap">{r.trace}</td>
-                    <td className="p-3.5 font-medium whitespace-nowrap">{r.agent}</td>
-                    <td className="p-3.5 whitespace-nowrap">{r.tool}</td>
-                    <td className="p-3.5 text-charcoal-muted whitespace-nowrap">{r.rule}</td>
-                    <td className="p-3.5 whitespace-nowrap">
-                      <span className={'px-2 py-0.5 rounded-[4px] border font-semibold ' + b.cls}>{b.label}</span>
-                    </td>
-                    <td className={'p-3.5 font-semibold whitespace-nowrap ' + b.sev}>{r.severity.toFixed(2)}</td>
-                  </tr>
-                );
-              })
-            )}
+            ))}
           </tbody>
         </table>
-      </div>
-
-      {/* Click-to-inspect Detail Modal */}
-      {selected && (
-        <div
-          className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm p-4 flex items-center justify-center"
-          role="dialog"
-          aria-modal="true"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setSelected(null);
-          }}
-        >
-          <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto bg-cream-surface border border-cream-border rounded-3xl p-6 space-y-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-4 border-b border-cream-border pb-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className={
-                      'px-2.5 py-0.5 rounded-full border text-[11px] font-mono font-semibold ' +
-                      (BADGES[selected.decision] ?? BADGES.blocked).cls
-                    }
-                  >
-                    {(BADGES[selected.decision] ?? BADGES.blocked).label}
-                  </span>
-                  <span className="font-mono text-xs text-charcoal-muted">ID: {selected.id}</span>
-                </div>
-                <h3 className="text-lg font-semibold text-charcoal">
-                  {selected.agent} → <span className="font-mono text-terracotta">{selected.tool}</span>
-                </h3>
-                <p className="text-xs font-mono text-charcoal-subtle">
-                  Trace: {selected.trace} · {selected.time} · Judge: {selected.judgeModel || 'tier1'} ({selected.promptVersion || 'v1'})
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelected(null)}
-                className="w-8 h-8 rounded-full bg-cream-warm hover:bg-cream-border text-charcoal flex items-center justify-center shrink-0"
-                aria-label="Close detail modal"
-              >
-                ✕
-              </button>
-            </div>
-
-            {selected.reason && (
-              <div className="bg-cream-warm rounded-2xl p-4 space-y-1">
-                <p className="text-[11px] font-mono uppercase tracking-wider text-charcoal-muted">Decision Reason</p>
-                <p className="text-sm text-charcoal">{selected.reason}</p>
-              </div>
-            )}
-
-            {selected.reasoningSnippet && (
-              <div className="bg-cream-warm rounded-2xl p-4 space-y-1">
-                <p className="text-[11px] font-mono uppercase tracking-wider text-charcoal-muted">Agent Reasoning Snippet</p>
-                <p className="text-sm text-charcoal">{selected.reasoningSnippet}</p>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-mono uppercase tracking-wider text-charcoal-muted">Tool Arguments</p>
-                <pre className="term rounded-2xl p-3.5 text-xs overflow-x-auto max-h-48">
-                  {JSON.stringify(selected.arguments ?? {}, null, 2)}
-                </pre>
-              </div>
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-mono uppercase tracking-wider text-charcoal-muted">Tool / Cached Result</p>
-                <pre className="term rounded-2xl p-3.5 text-xs overflow-x-auto max-h-48">
-                  {selected.result != null ? JSON.stringify(selected.result, null, 2) : 'No tool result recorded'}
-                </pre>
-              </div>
-            </div>
-
-            {selected.flags && selected.flags.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-[11px] font-mono uppercase tracking-wider text-charcoal-muted">
-                  All Raised Flags ({selected.flags.length})
-                </p>
-                <div className="space-y-2">
-                  {selected.flags.map((f, idx) => (
-                    <div key={idx} className="bg-cream-warm rounded-2xl p-3.5 flex items-start justify-between gap-3 text-xs">
-                      <div className="space-y-1">
-                        <span className="font-mono font-semibold text-terracotta">{f.type}</span>
-                        <p className="text-charcoal">{f.reason}</p>
-                      </div>
-                      <span className="font-mono font-semibold text-charcoal-muted shrink-0">
-                        sev {f.severity.toFixed(2)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+        {!filtered.length && (
+          <p className={s.empty} role="status">
+            {state.feed.length ? 'No matching decisions.' : 'No decisions recorded yet.'}
+          </p>
+        )}
+        {!!filtered.length && (
+          <div className={s.foot}>
+            Showing {filtered.length} of {state.feed.length} recent decisions
           </div>
-        </div>
-      )}
+        )}
+      </section>
+      {selected && <DecisionDetails row={selected} close={() => setSelected(null)} />}
     </div>
   );
 }

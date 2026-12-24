@@ -24,6 +24,9 @@ export interface VerdictFlag {
 
 export interface FeedRow {
   id: string;
+  project: string;
+  spanId?: string | null;
+  evaluatedAt?: string | null;
   time: string;
   trace: string;
   agent: string;
@@ -51,6 +54,8 @@ export interface ContradictionClaim {
 
 export interface Contradiction {
   id: string;
+  project: string;
+  statements?: string[];
   verdictId?: string;
   traceId?: string;
   text: string;
@@ -77,6 +82,12 @@ export interface TopologyEdge {
 
 export interface TopologyStep {
   span_id: string;
+  parent_span_id?: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  audit: 'clean' | 'flagged' | 'unassessed';
+  verdict_id?: string | null;
+  flags: VerdictFlag[];
   agent: string;
   tool: string;
   arguments: Record<string, unknown>;
@@ -87,6 +98,9 @@ export interface TopologyStep {
 }
 
 export interface TopologyData {
+  recent: { trace_id: string; project: string; tool: string; agent: string; last_start: string | null }[];
+  active_project: string | null;
+  truncated: boolean;
   traces: string[];
   active_trace_id: string | null;
   nodes: TopologyNode[];
@@ -134,6 +148,7 @@ export interface Approval {
 export interface Review {
   verdict_id: string;
   trace_id: string;
+  span_id?: string | null;
   project?: string;
   verdict_type: string;
   evaluated_at: string;

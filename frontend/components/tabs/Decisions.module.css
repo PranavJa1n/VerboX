@@ -1,0 +1,340 @@
+.feed {
+  --paper: rgb(var(--c-surface));
+  --line: rgb(var(--c-border));
+  --muted: rgb(var(--c-muted));
+  --soft: rgb(var(--c-warm));
+  font-size: 14px;
+}
+.panel {
+  margin-top: 21px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  overflow: hidden;
+}
+.toolbar,
+.search,
+.dialogHead,
+.debugTitle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.toolbar {
+  padding: 17px 20px;
+}
+.search,
+.select select {
+  height: 39px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 590;
+}
+.search {
+  flex: 1;
+  min-width: 215px;
+  margin-right: auto;
+  max-width: 415px;
+  color: var(--muted);
+  padding: 0 12px;
+  background: var(--soft);
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  color: rgb(var(--c-charcoal));
+}
+.search input::placeholder {
+  color: var(--muted);
+}
+.search:focus-within {
+  outline: 2px solid rgb(var(--c-terra));
+}
+.search input:focus {
+  outline: none !important;
+}
+.select {
+  display: flex;
+  position: relative;
+  align-items: center;
+}
+.select select {
+  appearance: none;
+  background: var(--paper);
+  padding: 0 34px 0 12px;
+  cursor: pointer;
+}
+.select svg {
+  pointer-events: none;
+  position: absolute;
+  right: 11px;
+  color: var(--muted);
+}
+.table {
+  width: 100%;
+  text-align: left;
+  table-layout: fixed;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.table th,
+.table td {
+  border-top: 1px solid var(--line);
+  padding: 16px 9px;
+}
+.table thead th {
+  background: var(--soft);
+  font-size: 12px;
+  font-weight: 670;
+  color: var(--muted);
+  padding-block: 12px;
+}
+.table tbody tr {
+  cursor: pointer;
+}
+.table tbody tr:hover {
+  background: var(--soft);
+}
+.table tbody th button {
+  font-weight: 700;
+  font-size: 14px;
+  text-align: left;
+}
+.table tbody th button:hover {
+  text-decoration: underline;
+}
+.table small {
+  display: block;
+  font-size: 12px;
+  margin-top: 3px;
+  color: var(--muted);
+  font-weight: 530;
+}
+.table td:nth-child(4),
+.table td:nth-child(5) {
+  font-variant-numeric: tabular-nums;
+}
+.table td:nth-child(4) > span,
+.muted,
+.table td:last-child {
+  color: var(--muted);
+}
+.table td:nth-child(6) {
+  cursor: default;
+}
+.outcome {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 710;
+  white-space: nowrap;
+  background: rgb(var(--c-sage-light));
+  color: #116b3d;
+  border-radius: 30px;
+}
+.outcome:before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.outcome[data-status='blocked'] {
+  color: #b23911;
+  background: rgb(var(--c-terra-light));
+}
+.outcome[data-status='flagged'] {
+  color: #874300;
+  background: rgb(var(--c-amber-light));
+}
+.outcome[data-status='cached'] {
+  color: #245eae;
+  background: #eaf2ff;
+}
+:global(.dark) .outcome {
+  color: #62e3a5;
+}
+:global(.dark) .outcome[data-status='blocked'] {
+  color: #ff966a;
+}
+:global(.dark) .outcome[data-status='flagged'] {
+  color: #ffc777;
+}
+:global(.dark) .outcome[data-status='cached'] {
+  color: #9bc4ff;
+  background: #192b48;
+}
+.foot,
+.empty {
+  padding: 14px 22px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+.empty {
+  padding: 44px;
+  text-align: center;
+  font-size: 14px;
+}
+.dialog {
+  margin: auto;
+  width: min(700px, 94vw);
+  max-height: 88dvh;
+  color: inherit;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overscroll-behavior: contain;
+}
+.dialog::backdrop {
+  background: #07090db0;
+  backdrop-filter: blur(4px);
+}
+.dialog article {
+  display: grid;
+  gap: 18px;
+  padding: clamp(16px, 3vw, 28px);
+  overflow-wrap: anywhere;
+}
+.dialog article > * {
+  min-width: 0;
+}
+.dialogHead {
+  font-size: 12px;
+  color: var(--muted);
+}
+.dialogHead button {
+  margin-left: auto;
+  padding: 5px;
+}
+.dialog h2 {
+  font-size: 23px;
+  letter-spacing: -0.04em;
+  font-weight: 750;
+  margin-bottom: 2px;
+}
+.dialog h3 {
+  font-weight: 710;
+  font-size: 14px;
+}
+.dialog p {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.reason {
+  background: var(--soft);
+  padding: 14px 16px;
+  border-radius: 12px;
+}
+.reason p {
+  color: inherit;
+  margin-top: 4px;
+}
+.payloads {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.debug {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+.debugTitle {
+  justify-content: space-between;
+}
+.debug code {
+  font-size: 12px;
+  font-family: var(--font-code), monospace;
+}
+@media (min-width: 951px) {
+  .table th:first-child {
+    width: 25%;
+    padding-left: 22px;
+  }
+  .table th:nth-child(2) {
+    width: 13%;
+  }
+  .table th:nth-child(4) {
+    width: 10%;
+  }
+  .table th:nth-child(5) {
+    width: 18%;
+  }
+  .table th:nth-child(6) {
+    width: 130px;
+  }
+  .table th:last-child {
+    width: 39px;
+  }
+  .table td:nth-child(4) > span {
+    display: none;
+  }
+}
+@media (max-width: 950px) {
+  .table,
+  .table tbody,
+  .table th,
+  .table td {
+    display: block;
+  }
+  .table thead,
+  .table td:last-child {
+    display: none;
+  }
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 9px;
+    padding: 16px 19px;
+    align-items: center;
+    border-top: 1px solid var(--line);
+  }
+  .table tbody :is(th, td) {
+    padding: 0;
+    border: none;
+  }
+  .table td:nth-child(even) {
+    text-align: right;
+  }
+  .table td:nth-child(5) {
+    color: var(--muted);
+    font-size: 12px;
+  }
+}
+@media (max-width: 650px) {
+  .toolbar {
+    padding: 14px;
+    gap: 8px;
+  }
+  .search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .search input {
+    font-size: 16px;
+  }
+  .select {
+    flex: 1;
+    min-width: 0;
+  }
+  .select select {
+    width: 100%;
+    padding-left: 8px;
+    font-size: 12px;
+  }
+  .payloads {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .table tbody tr {
+    padding: 15px;
+  }
+}
