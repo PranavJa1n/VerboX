@@ -328,3 +328,90 @@ def test_logout_revokes_bearer_token(client):
     assert client.get(BASE + "/auth/me", headers=session).status_code == 200
     assert client.post(BASE + "/auth/logout", headers=session).status_code == 200
     assert client.get(BASE + "/auth/me", headers=session).status_code == 401
+
+
+def test_portal_activity_is_bounded_and_account_scoped(client, monkeypatch):
+    from datetime import timedelta
+    from backend.api.routes import auth
+
+    session = register(client, "visitor")
+    path = BASE + "/auth/activity"
+    start = datetime.now(timezone.utc)
+    assert client.post(path, json={"phase": "start"}).status_code == 401
+    for injected in [{"username": "operator"}, {"seconds": 9000}, {"phase": "other"}]:
+        response = client.post(path, headers=session, json={"phase": "start", **injected})
+        assert response.status_code == 422
+
+    def send(phase, seconds):
+        monkeypatch.setattr(auth, "now", lambda: start + timedelta(seconds=seconds))
+        assert client.post(path, headers=session, json={"phase": phase}).status_code == 200
+
+    send("start", 0)
+    send("pulse", 20)
+    send("pulse", 20)  # a second tab cannot count the same interval twice
+    send("pulse", 18)  # an out-of-order signal cannot rewind the clock
+    send("stop", 31)
+    send("start", 46)
+    send("pulse", 180)  # suspended tab
+    send("stop", 185)
+    account = client.db.users.find_one({"username": "visitor"})
+    assert account["portal_active_ms"] == 36_000
+    assert "portal_clock_at" not in account and account["credits"] == 50
+
+
+def test_admin_directory(client, monkeypatch):
+    from backend.billing import reserve, settle
+
+    admin = register(client, "directoryadmin")
+    person = register(client, "norequest")
+    uid = client.db.users.find_one({"username": "directoryadmin"})["_id"]
+    monkeypatch.setenv("VERBOX_ADMIN_USER_IDS", str(uid))
+    path = BASE + "/billing/admin/users"
+    assert client.post(path, json={}).status_code == 401
+    assert client.post(path, headers=generate(client, person), json={}).status_code == 401
+    assert client.post(path, headers=person, json={}).status_code == 403
+    for body in ({"offset": -1}, {"sort": "password_hash"}, {"search": {"$ne": ""}}):
+        assert client.post(path, headers=admin, json=body).status_code == 422
+
+    async def charge():
+        paid = await reserve("norequest", 4, "comparison", "one")
+        await settle("norequest", paid)
+        refunded = await reserve("norequest", 7, "audit", "two")
+        await settle("norequest", refunded, refund=True)
+        return await reserve("norequest", 3, "comparison", "three")
+
+    outstanding = client.portal.call(charge)
+    client.db.users.insert_many(
+        [{"username": f"sample{i:02}", "email": f"s{i}@sample.test"} for i in range(27)]
+    )
+    assert client.post(BASE + "/billing/requests", headers=admin, json={"amount": 5}).status_code == 201
+
+    def directory(**kwargs):
+        res = client.post(path, headers=admin, json=kwargs)
+        assert res.status_code == 200
+        return res.json()
+
+    data = directory(search="NOREQUEST@example")
+    assert data["total"] == 1 and data["summary"]["users"] == client.db.users.count_documents({})
+    assert data["summary"]["pending"] >= 1 and data["summary"]["spent"] >= 4
+    item = data["items"][0]
+    assert set(item) == {
+        "username",
+        "email",
+        "credits",
+        "spent",
+        "pending",
+        "active_ms",
+        "last_active_at",
+        "created_at",
+    }
+    assert item["spent"] == 4 and item["credits"] == 43 and not item["pending"]
+    assert item["active_ms"] is None and item["last_active_at"] is None
+    client.portal.call(settle, "norequest", outstanding)
+    assert directory(search="norequest")["items"][0]["spent"] == 7
+    assert directory(search=".*")["total"] == 0
+    one = directory(search="sample", sort="spent")
+    two = directory(search="sample", sort="spent", offset=25)
+    assert one["total"] == 27 and len(one["items"]) == 25 and len(two["items"]) == 2
+    assert two["items"][0]["username"] == "sample25" and two["items"][0]["credits"] is None
+    assert one["summary"] == two["summary"]

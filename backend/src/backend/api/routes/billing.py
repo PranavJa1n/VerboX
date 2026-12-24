@@ -1,3 +1,5 @@
+import re
+from datetime import timedelta
 from typing import Literal
 from uuid import uuid4
 
@@ -91,6 +93,81 @@ async def inbox(offset: int = Query(0, ge=0), user: dict = Depends(admin)):
     )
     items = await cursor.to_list(length=51)
     return {"items": items[:50], "more": len(items) > 50}
+
+
+class DirectoryQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    search: str = Field(default="", max_length=254)
+    offset: int = Field(default=0, ge=0, strict=True)
+    sort: Literal["username", "created_at", "last_active_at", "active_ms", "spent", "credits"] = "created_at"
+    direction: Literal["asc", "desc"] = "desc"
+
+
+@router.post("/admin/users")
+async def directory(query: DirectoryQuery, user: dict = Depends(admin)):
+    """Read-only admin directory. Keep names and emails out of query-string logs."""
+    page_size = 25
+    order = {query.sort: 1 if query.direction == "asc" else -1}
+    order.setdefault("username", 1)
+    match = {}
+    if query.search:
+        term = {"$regex": re.escape(query.search), "$options": "i"}
+        match = {"$or": [{"username": term}, {"email": term}]}
+
+    # audit_count includes live reservations. Only count settled work, independent
+    # of the short usage history, signup grants, manual top-ups and refunds.
+    held = {
+        "$sum": {
+            "$map": {
+                "input": {"$objectToArray": {"$ifNull": ["$reservations", {}]}},
+                "as": "hold",
+                "in": {"$subtract": [0, "$$hold.v.amount"]},
+            }
+        }
+    }
+    projection = {
+        "_id": 0,
+        "username": 1,
+        "email": 1,
+        "created_at": {"$ifNull": ["$created_at", None]},
+        "last_active_at": {"$ifNull": ["$portal_last_at", None]},
+        "active_ms": {"$ifNull": ["$portal_active_ms", None]},
+        "credits": {"$ifNull": ["$credits", None]},
+        "spent": {"$max": [0, {"$subtract": [{"$ifNull": ["$audit_count", 0]}, held]}]},
+        "pending": {"$eq": [{"$ifNull": ["$credit_request.status", ""]}, "pending"]},
+    }
+    summary = {
+        "_id": None,
+        "users": {"$sum": 1},
+        "active_week": {"$sum": {"$cond": [{"$gte": ["$last_active_at", now() - timedelta(days=7)]}, 1, 0]}},
+        "spent": {"$sum": "$spent"},
+        "active_ms": {"$sum": "$active_ms"},
+        "pending": {"$sum": {"$cond": ["$pending", 1, 0]}},
+    }
+    cursor = await mongo_client.users.aggregate(
+        [
+            {"$project": projection},
+            {
+                "$facet": {
+                    "summary": [{"$group": summary}, {"$project": {"_id": 0}}],
+                    "matches": [{"$match": match}, {"$count": "count"}],
+                    "items": [
+                        {"$match": match},
+                        {"$sort": order},
+                        {"$skip": query.offset},
+                        {"$limit": page_size},
+                    ],
+                }
+            },
+        ]
+    )
+    result = await cursor.next()
+    return {
+        "summary": result["summary"][0],
+        "total": result["matches"][0]["count"] if result["matches"] else 0,
+        "page_size": page_size,
+        "items": result["items"],
+    }
 
 
 @router.post("/admin/{request_id}")

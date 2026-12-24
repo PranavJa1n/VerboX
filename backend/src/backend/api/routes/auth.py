@@ -1,9 +1,10 @@
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
@@ -95,6 +96,46 @@ async def login(req: LoginRequest, request: Request):
 @router.get("/me")
 async def me(user: dict = Depends(get_current_user)):
     return user
+
+
+class PortalSignal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    phase: Literal["start", "pulse", "stop"]
+
+
+@router.post("/activity")
+async def portal_activity(signal: PortalSignal, user: dict = Depends(get_current_user)):
+    # One clock per account across all windows. Only the server measures duration.
+    # Pulses normally arrive every 20s. Discard gaps after suspended tabs or lost connections.
+    at = now()
+    elapsed = {"$subtract": [at, {"$ifNull": ["$portal_clock_at", at]}]}
+    increment = (
+        0
+        if signal.phase == "start"
+        else {
+            "$cond": [
+                {"$and": [{"$gte": [elapsed, 0]}, {"$lte": [elapsed, 45_000]}]},
+                elapsed,
+                0,
+            ]
+        }
+    )
+    await mongo_client.users.update_one(
+        {
+            "username": user["username"],
+            "$or": [{"portal_last_at": {"$exists": False}}, {"portal_last_at": {"$lte": at}}],
+        },
+        [
+            {
+                "$set": {
+                    "portal_active_ms": {"$add": [{"$ifNull": ["$portal_active_ms", 0]}, increment]},
+                    "portal_last_at": at,
+                    "portal_clock_at": "$$REMOVE" if signal.phase == "stop" else at,
+                }
+            }
+        ],
+    )
+    return {"ok": True}
 
 
 @router.post("/api-key")
