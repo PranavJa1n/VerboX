@@ -7,7 +7,7 @@ FastAPI runs under `/api/v1`. [Local setup and tests](../README.md) · [Release 
 | Dashboard | 12-hour bearer session held in an HttpOnly cookie by Next.js | Manage projects, keys and policy files, view account data, approve calls, label audits and request credits |
 | Runtime | `X-API-Key` from **Runtime** | Evaluate guarded calls, send traces, inspect approval status and read project rules |
 | Trusted deployment | `X-API-Key` from **Policy editor** | Replace project rules with `PUT /projects/{project}/rules` |
-| Billing admin | Dashboard session plus a server-side account ID allowlist | Inspect open requests and grant or decline credits |
+| Portal admin | Dashboard session for a deployment-managed or portal-appointed admin | View account usage, grant or decline credit requests and manage admin access |
 
 ## Review behavior
 
@@ -17,6 +17,10 @@ FastAPI runs under `/api/v1`. [Local setup and tests](../README.md) · [Release 
 - The trace map infers sequence from timestamps. Sequence alone cannot prove delegation. Old records with no owner stay excluded.
 
 ## Billing and operations
+
+To give an existing member full portal access, open **Admin → All users**, find the account and choose **Make admin**. Verify the username with the intended person through a trusted channel. Signup emails are unverified. Enter your own password to confirm. Use **Admins only** and **Remove admin** to revoke access. Changes apply on the next authenticated request, including in existing sessions. Removing admin access leaves the member's account, credits and projects intact. Review other grants separately as removal does not revoke roles that admin previously assigned.
+
+All admins can manage other portal-appointed admins. Deployment-managed admins are protected and nobody can change their own role in the portal. The API checks the session on each request. `POST /auth/admin-role` also checks the acting admin's password and the target account ID and role version from the directory. Role history on the target account records the actor, timestamp, new role and version in the same write.
 
 New accounts receive 50 credits. A conditional initialization gives existing accounts without a balance the same trial on first authenticated use. Policy checks and approvals remain free. Each stored span reserves one audit credit and each selected claim pair uses one. The comparison endpoint checks the first 16 claims from up to 100 spans, limits each claim to 2,000 characters and checks at most eight eligible pairs. The response indicates when claim or pair limits apply.
 

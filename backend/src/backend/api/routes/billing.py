@@ -6,7 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from backend.auth.deps import get_current_user
+from backend.auth.deps import admin, configured_admin_ids, get_current_user
 from backend.billing import SIGNUP_CREDITS, now, reconcile
 from backend.mongo_util.mongo_client import mongo_client
 
@@ -37,12 +37,6 @@ class Decision(BaseModel):
         if (self.status == "granted") != (self.amount > 0):
             raise ValueError("Grants require a positive amount. Declines require zero.")
         return self
-
-
-async def admin(user: dict = Depends(get_current_user)):
-    if not user["is_admin"]:
-        raise HTTPException(403, "Administrator access required")
-    return user
 
 
 @router.get("")
@@ -98,6 +92,7 @@ async def inbox(offset: int = Query(0, ge=0), user: dict = Depends(admin)):
 class DirectoryQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     search: str = Field(default="", max_length=254)
+    admins_only: bool = Field(default=False, strict=True)
     offset: int = Field(default=0, ge=0, strict=True)
     sort: Literal["username", "created_at", "last_active_at", "active_ms", "spent", "credits"] = "created_at"
     direction: Literal["asc", "desc"] = "desc"
@@ -113,6 +108,8 @@ async def directory(query: DirectoryQuery, user: dict = Depends(admin)):
     if query.search:
         term = {"$regex": re.escape(query.search), "$options": "i"}
         match = {"$or": [{"username": term}, {"email": term}]}
+    if query.admins_only:
+        match["role"] = {"$in": ["admin", "configured_admin"]}
 
     # audit_count includes live reservations. Only count settled work, independent
     # of the short usage history, signup grants, manual top-ups and refunds.
@@ -127,6 +124,16 @@ async def directory(query: DirectoryQuery, user: dict = Depends(admin)):
     }
     projection = {
         "_id": 0,
+        "user_id": {"$toString": "$_id"},
+        "is_self": {"$eq": ["$username", user["username"]]},
+        "role": {
+            "$cond": [
+                {"$in": [{"$toString": "$_id"}, sorted(configured_admin_ids())]},
+                "configured_admin",
+                {"$cond": [{"$eq": ["$portal_admin", True]}, "admin", "member"]},
+            ]
+        },
+        "admin_version": {"$ifNull": ["$admin_version", 0]},
         "username": 1,
         "email": 1,
         "created_at": {"$ifNull": ["$created_at", None]},

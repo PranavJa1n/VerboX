@@ -2,13 +2,14 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from typing import Literal
 
+from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from backend.auth.deps import get_current_user
+from backend.auth.deps import admin, configured_admin_ids, get_current_user
 from backend.auth.security import decode_access_token
 from backend.auth.security import create_access_token, generate_api_key, hash_password, verify_password
 from backend.billing import new_account, now
@@ -96,6 +97,53 @@ async def login(req: LoginRequest, request: Request):
 @router.get("/me")
 async def me(user: dict = Depends(get_current_user)):
     return user
+
+
+class AdminRoleChange(Credentials):
+    model_config = ConfigDict(extra="forbid")
+    user_id: str = Field(pattern=r"^[a-f0-9]{24}$")
+    role: Literal["admin", "member"]
+    version: int = Field(strict=True, ge=0, le=2_147_483_647)
+
+
+@router.post("/admin-role")
+async def change_admin_role(body: AdminRoleChange, request: Request, user: dict = Depends(admin)):
+    if body.user_id in configured_admin_ids():
+        raise HTTPException(403, "Deployment-managed admins cannot be changed in the portal.")
+    actor = await mongo_client.users.find_one({"username": user["username"]}, {"password_hash": 1})
+    if not actor or str(actor["_id"]) == body.user_id:
+        raise HTTPException(403, "You cannot change your own admin access.")
+    await throttle("admin-role", str(actor["_id"]), 12)
+    if not await run_in_threadpool(verify_password, body.password, actor["password_hash"]):
+        raise HTTPException(403, "Your password is incorrect.")
+
+    # Recheck the session and access after the password check. Role changes apply
+    # to existing sessions, including a second admin working in another tab.
+    await admin(await get_current_user(request.headers.get("authorization")))
+    grant = body.role == "admin"
+    event = {
+        "actor_id": str(actor["_id"]),
+        "actor": user["username"],
+        "at": now(),
+        "role": body.role,
+        "version": body.version + 1,
+    }
+    # Only change the exact account and revision the admin confirmed. Store the
+    # history atomically with the role so retries cannot duplicate an event.
+    result = await mongo_client.users.update_one(
+        {
+            "_id": ObjectId(body.user_id),
+            "admin_version": body.version if body.version else {"$in": [None, 0]},
+            "portal_admin": {"$ne": True} if grant else True,
+        },
+        {
+            "$set": {"portal_admin": grant, "admin_version": event["version"]},
+            "$push": {"admin_history": event},
+        },
+    )
+    if not result.modified_count:
+        raise HTTPException(409, "The account or role has changed. Refresh the directory and try again.")
+    return {"role": body.role, "version": event["version"]}
 
 
 class PortalSignal(BaseModel):

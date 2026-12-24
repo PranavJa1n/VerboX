@@ -396,6 +396,10 @@ def test_admin_directory(client, monkeypatch):
     assert data["summary"]["pending"] >= 1 and data["summary"]["spent"] >= 4
     item = data["items"][0]
     assert set(item) == {
+        "user_id",
+        "role",
+        "admin_version",
+        "is_self",
         "username",
         "email",
         "credits",
@@ -415,6 +419,76 @@ def test_admin_directory(client, monkeypatch):
     assert one["total"] == 27 and len(one["items"]) == 25 and len(two["items"]) == 2
     assert two["items"][0]["username"] == "sample25" and two["items"][0]["credits"] is None
     assert one["summary"] == two["summary"]
+
+
+def test_admin_roles_on_existing_sessions(client, monkeypatch):
+    owner = register(client, "roleowner")
+    delegate = register(client, "delegate")
+    member = register(client, "teammate")
+
+    def uid(name):
+        return str(client.db.users.find_one({"username": name})["_id"])
+
+    root_id, delegate_id, member_id = map(uid, ("roleowner", "delegate", "teammate"))
+    monkeypatch.setenv("VERBOX_ADMIN_USER_IDS", root_id)
+    roles = BASE + "/auth/admin-role"
+    inbox = BASE + "/billing/admin"
+    directory = inbox + "/users"
+    password = "test-password-123"
+
+    def change(actor, target, role="admin", version=0, **kwargs):
+        body = {"user_id": target, "role": role, "version": version, "password": password, **kwargs}
+        return client.post(roles, headers=actor, json=body)
+
+    def is_admin(actor):
+        return client.get(BASE + "/auth/me", headers=actor).json()["is_admin"]
+
+    assert is_admin(owner) and not is_admin(delegate)
+    assert change({}, delegate_id).status_code == 401
+    assert change(generate(client, owner), delegate_id).status_code == 401
+    assert change(delegate, delegate_id).status_code == 403
+    assert change(owner, delegate_id, password="wrong").status_code == 403
+    assert change(owner, delegate_id, role="owner").status_code == 422
+    assert change(owner, delegate_id, actor_id=delegate_id).status_code == 422
+    assert change(owner, "not-an-id").status_code == 422
+    assert change(owner, "0" * 24).status_code == 409
+    assert not is_admin(delegate)
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: change(owner, delegate_id).status_code, range(2)))
+    assert sorted(results) == [200, 409]
+    assert is_admin(delegate)
+    admins = client.post(directory, headers=delegate, json={"admins_only": True}).json()
+    assert admins["total"] == 2
+    rows = {item["username"]: item for item in admins["items"]}
+    assert rows["roleowner"]["role"] == "configured_admin" and not rows["roleowner"]["is_self"]
+    assert rows["delegate"]["role"] == "admin" and rows["delegate"]["is_self"]
+    assert rows["delegate"]["user_id"] == delegate_id and rows["delegate"]["admin_version"] == 1
+    assert change(delegate, root_id, "member").status_code == 403
+    assert change(delegate, delegate_id, "member", 1).status_code == 403
+
+    request = client.post(BASE + "/billing/requests", headers=member, json={"amount": 7}).json()
+    assert client.get(inbox, headers=delegate).status_code == 200
+    path = inbox + "/" + request["id"]
+    grant = {"amount": 7, "status": "granted"}
+    assert client.post(path, headers=delegate, json=grant).json()["decided_by"] == "delegate"
+    assert client.get(BASE + "/billing", headers=member).json()["credits"] == 57
+    assert change(delegate, member_id).status_code == 200 and is_admin(member)
+    assert change(member, delegate_id, "member", 1).status_code == 200
+    assert not is_admin(delegate)
+    assert client.post(directory, headers=delegate, json={}).status_code == 403
+    assert client.get(inbox, headers=delegate).status_code == 403
+    assert client.post(path, headers=delegate, json=grant).status_code == 403
+    assert change(delegate, member_id, "member", 1).status_code == 403
+    assert change(owner, delegate_id, version=0).status_code == 409
+    history = client.db.users.find_one({"username": "delegate"})["admin_history"]
+    assert [(e["actor_id"], e["role"], e["version"]) for e in history] == [
+        (root_id, "admin", 1),
+        (member_id, "member", 2),
+    ]
+    assert all(e["at"] and "password" not in e for e in history)
+    monkeypatch.setenv("VERBOX_ADMIN_USER_IDS", "")
+    assert not is_admin(owner) and not is_admin(member)
 
 
 def test_project_recency_uses_incoming_requests_not_creation_or_policy_changes(client, monkeypatch):

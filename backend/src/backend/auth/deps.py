@@ -1,11 +1,26 @@
 import os
 from backend.billing import initialize_balance
 from typing import Optional
-from fastapi import Header, HTTPException, status
+from bson import ObjectId
+from fastapi import Depends, Header, HTTPException, status
 import jwt
 
 from backend.auth.security import decode_access_token, hash_api_key, previous_api_key_hash
 from backend.mongo_util.mongo_client import mongo_client
+
+
+def configured_admin_ids() -> set[str]:
+    return {
+        value.strip().lower()
+        for value in os.getenv("VERBOX_ADMIN_USER_IDS", "").split(",")
+        if ObjectId.is_valid(value.strip())
+    }
+
+
+def has_admin_access(account: dict) -> bool:
+    # An empty deployment allowlist remains the emergency switch for all admin access.
+    configured = configured_admin_ids()
+    return bool(configured) and (str(account["_id"]) in configured or account.get("portal_admin") is True)
 
 
 async def get_current_user(authorization: Optional[str] = Header(default=None)) -> dict:
@@ -38,6 +53,7 @@ async def get_current_user(authorization: Optional[str] = Header(default=None)) 
             "api_key_prefix": 1,
             "policy_key_prefix": 1,
             "credits": 1,
+            "portal_admin": 1,
         },
     )
     if not user or str(user["_id"]) != payload["uid"]:
@@ -49,15 +65,20 @@ async def get_current_user(authorization: Optional[str] = Header(default=None)) 
     if "credits" not in user:
         await initialize_balance(username)
         user = await mongo_client.users.find_one({"username": username})
-    admins = {uid.strip() for uid in os.getenv("VERBOX_ADMIN_USER_IDS", "").split(",") if uid.strip()}
     return {
-        "is_admin": str(user["_id"]) in admins,
+        "is_admin": has_admin_access(user),
         "credits": user["credits"],
         "username": user["username"],
         "email": user["email"],
         "policy_key_prefix": user.get("policy_key_prefix"),
         "api_key_prefix": user.get("api_key_prefix"),
     }
+
+
+async def admin(user: dict = Depends(get_current_user)):
+    if not user["is_admin"]:
+        raise HTTPException(403, "Administrator access required")
+    return user
 
 
 async def get_user_by_api_key(
