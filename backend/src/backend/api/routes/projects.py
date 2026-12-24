@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -17,30 +18,71 @@ class UpsertProjectRulesRequest(BaseModel):
     rules: list[dict] = Field(max_length=200, description="List of YAML policy rule dicts")
 
 
+def _timestamp(value) -> str:
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return ""
+    if not isinstance(value, datetime):
+        return ""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat(timespec="milliseconds")
+
+
+async def _historical_projects(collection, username: str, timestamp):
+    cursor = await collection.aggregate(
+        [
+            {"$match": {"username": username}},
+            {"$group": {"_id": "$project", "last": {"$max": timestamp}}},
+        ]
+    )
+    return [(doc["_id"], doc["last"]) async for doc in cursor]
+
+
 @router.get("")
 @router.get("/")
 async def list_projects(user: dict = Depends(get_current_user)):
     username = user["username"]
-    docs = await mongo_client.projects.find({"username": username}).sort("created_at", 1).to_list(length=None)
-    by_name: dict[str, dict] = {}
-    for d in docs:
-        name = d.get("name")
-        if name:
-            created = d.get("created_at")
-            by_name[name] = {
-                "name": name,
-                "created_at": created.isoformat() if hasattr(created, "isoformat") else str(created or ""),
-            }
+    scope = {"username": username}
+    created: dict[str, str] = {}
+    activity: dict[str, str] = {}
+    async for doc in mongo_client.projects.find(scope, {"name": 1, "created_at": 1, "last_request_at": 1}):
+        name = doc.get("name")
+        if name and name != "all":
+            created[name] = _timestamp(doc.get("created_at"))
+            activity[name] = _timestamp(doc.get("last_request_at"))
 
-    # Include any project names discovered from existing traces/verdicts
-    for coll in (mongo_client.traces, mongo_client.verdicts):
-        distinct_projects = await coll.distinct("project", {"username": username})
-        for p in distinct_projects:
-            norm = normalize_project_name(p)
-            if norm not in by_name:
-                by_name[norm] = {"name": norm, "created_at": ""}
+    if any(activity.values()):
+        # Server-recorded traffic supersedes legacy timestamps (including client clock skew).
+        # Keep projects that predate the projects collection discoverable.
+        names = await asyncio.gather(
+            mongo_client.traces.distinct("project", scope),
+            mongo_client.verdicts.distinct("project", scope),
+        )
+        for group in names:
+            for raw in group:
+                created.setdefault(normalize_project_name(raw), "")
+    else:
+        # Existing accounts may have requests recorded only as traces, decisions or reviews.
+        history = await asyncio.gather(
+            _historical_projects(mongo_client.traces, username, {"$ifNull": ["$end_time", "$start_time"]}),
+            _historical_projects(mongo_client.verdicts, username, "$evaluated_at"),
+            _historical_projects(mongo_client.db.approvals, username, "$created_at"),
+        )
+        for group in history:
+            for raw, at in group:
+                name = normalize_project_name(raw)
+                created.setdefault(name, "")
+                activity[name] = max(activity.get(name, ""), _timestamp(at))
 
-    return {"items": list(by_name.values())}
+    created.pop("all", None)
+    ordered = sorted(created, key=lambda name: (activity.get(name, ""), created[name], name), reverse=True)
+    return {
+        "items": [{"name": name, "created_at": created[name]} for name in ordered],
+        "recent_project": ordered[0] if ordered and activity.get(ordered[0]) else None,
+    }
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)

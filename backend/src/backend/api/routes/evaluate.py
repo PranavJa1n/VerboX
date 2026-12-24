@@ -58,7 +58,7 @@ async def evaluate_tool_call(
     Tier 1 Gatekeeper: Evaluates per-project deterministic policies and intercepts duplicate calls.
     """
     try:
-        project = await mongo_client.ensure_project(username, request.project)
+        project = await mongo_client.ensure_project(username, request.project, tool_request=True)
 
         raw_rules = await mongo_client.get_project_rules(username, project)
         rules_by_tool: dict[str, list[PolicyRule]] = {}

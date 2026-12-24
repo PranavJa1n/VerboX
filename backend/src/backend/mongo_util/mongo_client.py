@@ -46,11 +46,17 @@ class MongoClient:
         await self.db.human_labels.create_index([("username", 1), ("verdict_id", 1)])
         await self.db.approvals.create_index([("username", 1), ("created_at", -1)])
 
-    async def ensure_project(self, username: str, project: str | None) -> str:
+    async def ensure_project(self, username: str, project: str | None, *, tool_request: bool = False) -> str:
         name = normalize_project_name(project)
+        at = datetime.now(timezone.utc)
+        update = {"$setOnInsert": {"username": username, "name": name, "created_at": at}}
+        # Activity belongs to agent traffic, never to dashboard polling or policy edits.
+        # Keep the latest server timestamp even when concurrent writes arrive out of order.
+        if tool_request:
+            update["$max"] = {"last_request_at": at}
         await self.projects.update_one(
             {"username": username, "name": name},
-            {"$setOnInsert": {"username": username, "name": name, "created_at": datetime.now(timezone.utc)}},
+            update,
             upsert=True,
         )
         return name

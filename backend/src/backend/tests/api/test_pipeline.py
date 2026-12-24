@@ -415,3 +415,65 @@ def test_admin_directory(client, monkeypatch):
     assert one["total"] == 27 and len(one["items"]) == 25 and len(two["items"]) == 2
     assert two["items"][0]["username"] == "sample25" and two["items"][0]["credits"] is None
     assert one["summary"] == two["summary"]
+
+
+def test_project_recency_uses_incoming_requests_not_creation_or_policy_changes(client, monkeypatch):
+    from datetime import timedelta
+
+    user = register(client, "project-picker")
+    key = generate(client, user)
+    url = BASE + "/projects/"
+
+    def listing():
+        result = client.get(url, headers=user)
+        assert result.status_code == 200
+        return result.json()
+
+    assert listing() == {"items": [], "recent_project": None}
+    assert client.post(url, headers=user, json={"name": "first"}).status_code == 201
+    assert client.post(url, headers=user, json={"name": "unused"}).status_code == 201
+    assert listing()["items"][0]["name"] == "unused"
+    assert listing()["recent_project"] is None
+    scope = {"username": "project-picker"}
+    at = datetime.now(timezone.utc)
+    client.db.traces.insert_one({**scope, "project": "legacy", "end_time": at - timedelta(hours=4)})
+    client.db.verdicts.insert_one({**scope, "project": "first", "evaluated_at": at - timedelta(hours=3)})
+    assert listing()["recent_project"] == "first"
+    client.db.approvals.insert_one({**scope, "project": "legacy", "created_at": at - timedelta(hours=2)})
+    client.db.traces.insert_one({"username": "someone-else", "project": "private", "end_time": at})
+    assert listing()["recent_project"] == "legacy"
+    client.db.traces.insert_one({**scope, "project": "legacy", "end_time": at + timedelta(days=1)})
+
+    # An allowed guard check does not produce a verdict or require a trace.
+    rule = {"policy": "read", "tool": "read", "operator": "always", "action": "allow", "message": "OK"}
+    assert client.put(url + "first/rules", headers=user, json={"rules": [rule]}).status_code == 200
+    intent = {"project": "first", "agent_id": "monitor", "tool_name": "read"}
+    assert client.post(BASE + "/evaluate/", headers=key, json=intent).json()["action"] == "allow"
+    assert client.put(url + "unused/rules", headers=user, json={"rules": [rule]}).status_code == 200
+    assert client.post(url, headers=user, json={"name": "newest"}).status_code == 201
+    result = listing()
+    assert result["recent_project"] == result["items"][0]["name"] == "first"
+    assert {p["name"] for p in result["items"]} == {"legacy", "first", "unused", "newest"}
+
+    assert (
+        client.post(
+            BASE + "/evaluate/", headers=key, json={**intent, "project": "unused", "tool_name": "other"}
+        ).json()["action"]
+        == "block"
+    )
+    assert listing()["recent_project"] == "unused"
+
+    async def audit(*args):
+        pass
+
+    monkeypatch.setattr(traces, "audit_span", audit)
+    span = {
+        **intent,
+        "trace_id": "run",
+        "span_id": "one",
+        "start_time": at.isoformat(),
+        "end_time": at.isoformat(),
+        "tool_result": "ok",
+    }
+    assert client.post(BASE + "/traces/", headers=key, json=span).status_code == 202
+    assert listing()["recent_project"] == "first"

@@ -78,7 +78,7 @@ async def ingest_trace(
         return TraceIngestionResponse(status="duplicate", span_id=span.span_id, message="Already received.")
     ticket = await reserve(username, 1, "audit", span.span_id)
     try:
-        await mongo_client.ensure_project(username, project)
+        await mongo_client.ensure_project(username, project, tool_request=True)
         await mongo_client.save_span(
             {
                 **span.model_dump(by_alias=True),
