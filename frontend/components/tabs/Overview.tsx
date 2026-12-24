@@ -15,7 +15,9 @@ export default function Overview({ onKeys }: { onKeys: () => void }) {
         <div>
           <h1 className="work-title">Workspace overview</h1>
           <p className="work-muted">
-            {user?.username} · {state.selectedProject === 'all' ? 'All projects' : state.selectedProject}
+            {user?.username}
+            {state.selectedProject &&
+              ' · ' + (state.selectedProject === 'all' ? 'All projects' : state.selectedProject)}
           </p>
         </div>
         {waiting > 0 && (

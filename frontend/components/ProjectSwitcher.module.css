@@ -1,0 +1,216 @@
+.root {
+  position: relative;
+  min-width: 0;
+  width: 225px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.control {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  background: rgb(var(--c-warm));
+  border: 1px solid rgb(var(--c-border-dark));
+  border-radius: 11px;
+}
+.control button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  transition: background 0.15s;
+}
+.trigger {
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+  padding: 0 11px;
+  border-radius: 10px 0 0 10px;
+  font-size: 14px;
+}
+.trigger span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.root svg {
+  flex-shrink: 0;
+}
+.trigger svg:first-child {
+  color: rgb(var(--c-terra));
+}
+.trigger svg:last-child {
+  color: rgb(var(--c-muted));
+}
+.trigger[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.add {
+  position: relative;
+  flex: 0 0 38px;
+  border-radius: 0 10px 10px 0;
+}
+.add::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 19px;
+  background: rgb(var(--c-border-dark));
+}
+.control button:hover,
+.control button[aria-expanded='true'] {
+  background: rgb(var(--c-border));
+}
+.panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 25;
+  width: min(316px, 92vw);
+  color: rgb(var(--c-charcoal));
+  background: rgb(var(--c-surface));
+  border: 1px solid rgb(var(--c-border));
+  border-radius: 15px;
+  box-shadow:
+    0 8px 30px rgb(0 0 0 / 0.13),
+    0 2px 5px rgb(0 0 0 / 0.06);
+}
+.search,
+.options button,
+.newProject,
+.formTitle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.search {
+  padding: 13px 16px;
+  border-bottom: 1px solid rgb(var(--c-border));
+  color: rgb(var(--c-muted));
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: rgb(var(--c-charcoal));
+  font-weight: 500;
+}
+.search input:focus {
+  outline: none !important;
+}
+.search input::placeholder {
+  color: rgb(var(--c-muted));
+}
+.options {
+  max-height: clamp(85px, calc(100dvh - 190px), 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  scroll-padding: 6px;
+}
+.options:empty {
+  display: none;
+}
+.options button,
+.newProject {
+  width: 100%;
+  text-align: left;
+  padding: 10px;
+  min-height: 40px;
+  border-radius: 9px;
+}
+.options button span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.options button svg {
+  color: rgb(var(--c-muted));
+}
+.options button[data-highlighted='true'],
+.newProject:hover {
+  background: rgb(var(--c-warm));
+}
+.options button[aria-selected='true'] {
+  color: #ae3a0a;
+  background: rgb(var(--c-terra-light));
+}
+:global(.dark) .options button[aria-selected='true'] {
+  color: #ff9b62;
+}
+.options button[aria-selected='true'] svg {
+  color: inherit;
+}
+.options small {
+  font-size: 11px;
+  white-space: nowrap;
+  font-weight: 620;
+  color: rgb(var(--c-muted));
+}
+.options [aria-selected='true'] small {
+  color: inherit;
+}
+.options .all {
+  font-weight: 650;
+}
+.newProject {
+  padding: 13px 16px;
+  border-top: 1px solid rgb(var(--c-border));
+  border-radius: 0 0 14px 14px;
+}
+.panel p {
+  padding: 18px 14px;
+  text-align: center;
+  color: rgb(var(--c-muted));
+}
+form.panel {
+  display: grid;
+  padding: 16px;
+  gap: 12px;
+}
+.formTitle {
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 700;
+}
+.formTitle button {
+  padding: 4px;
+}
+.panel p[role='alert'] {
+  padding: 0;
+  color: rgb(var(--c-terra));
+  text-align: left;
+}
+@media (max-width: 540px) {
+  .panel {
+    left: auto;
+    right: 0;
+  }
+  .root {
+    width: 212px;
+  }
+  .trigger {
+    gap: 7px;
+    padding: 0 9px;
+    font-size: 13px;
+  }
+  .search input,
+  form.panel input {
+    font-size: 16px;
+  }
+}
+@media (max-width: 355px) {
+  .trigger svg:first-child {
+    display: none;
+  }
+  .root {
+    font-size: 12px;
+  }
+  .add {
+    flex-basis: 34px;
+  }
+}

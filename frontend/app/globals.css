@@ -1022,10 +1022,3 @@ h2 + .work-row {
     max-width: 135px;
   }
 }
-
-@media (max-width: 375px) {
-  .project-switcher form {
-    width: min(85vw, 240px);
-    right: 0;
-  }
-}

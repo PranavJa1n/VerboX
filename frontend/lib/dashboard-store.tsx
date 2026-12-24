@@ -18,6 +18,8 @@ import { api, errorMessage } from './api';
 
 type Data = {
   user: UserProfile;
+  project: string | null;
+  recentProject: string | null;
   projects: ProjectItem[];
   stats: Stats;
   approvals: { items: Approval[]; history: Approval[]; pending: number };
@@ -30,26 +32,40 @@ type Data = {
   pollIntervalMs: number;
 };
 
+function dashboardUrl(tab: TabId, project: string, trace: string, reviewed: boolean) {
+  const params = new URLSearchParams({ section: tab });
+  if (project) params.set('project', project);
+  if (tab === 'swarm' && trace) params.set('trace_id', trace);
+  if (tab === 'hitl' && reviewed) params.set('reviewed', 'true');
+  return 'dashboard?' + params;
+}
+
 function useWorkspace() {
   const [tab, setTab] = useState<TabId>('overview');
-  const [selectedProject, selectProject] = useState('all');
+  const [selectedProject, selectProject] = useState('');
   const [selectedTraceId, selectTrace] = useState('');
   const [reviewed, setReviewed] = useState(false);
   const [snapshot, setSnapshot] = useState<{ url: string; data: Data; updated: string }>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const sequence = useRef(0);
-  const params = new URLSearchParams({ project: selectedProject, section: tab });
-  if (tab === 'swarm' && selectedTraceId) params.set('trace_id', selectedTraceId);
-  if (tab === 'hitl' && reviewed) params.set('reviewed', 'true');
-  const url = 'dashboard?' + params;
+  const url = dashboardUrl(tab, selectedProject, selectedTraceId, reviewed);
+  const ready = snapshot?.url === url;
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     setLoading(true);
     try {
       const data = await api<Data>(url);
       if (sequence.current === request) {
-        setSnapshot({ url, data, updated: new Date().toLocaleTimeString() });
+        // Pin the resolved project across tabs and polls. An empty workspace
+        // keeps auto-selecting until the first real project arrives.
+        const project = selectedProject || data.project || '';
+        if (project !== selectedProject) selectProject(project);
+        setSnapshot({
+          url: dashboardUrl(tab, project, selectedTraceId, reviewed),
+          data,
+          updated: new Date().toLocaleTimeString(),
+        });
         setError('');
       }
     } catch (e) {
@@ -57,15 +73,19 @@ function useWorkspace() {
     } finally {
       if (sequence.current === request) setLoading(false);
     }
-  }, [url]);
+  }, [url, selectedProject, tab, selectedTraceId, reviewed]);
 
   const interval = snapshot?.data.pollIntervalMs || 15000;
   useEffect(() => {
-    void refresh();
+    if (ready) {
+      // Returning to the current snapshot may have cancelled another in-flight switch.
+      setLoading(false);
+      setError('');
+    } else void refresh();
     return () => {
       sequence.current++;
     };
-  }, [refresh]);
+  }, [refresh, ready]);
   useEffect(() => {
     if (loading) return;
     const poll = () => {
@@ -103,7 +123,7 @@ function useWorkspace() {
     reviewed,
     setReviewed,
     selectTrace,
-    ready: snapshot?.url === url,
+    ready,
     selectProject(name: string) {
       selectTrace('');
       selectProject(name);
