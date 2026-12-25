@@ -13,7 +13,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ prov
     if (!res.ok) return go('/login?error=unavailable');
     const out = go((await res.json()).url);
     const next = req.nextUrl.searchParams.get('next');
-    out.cookies.set(FLOW, JSON.stringify({ provider, state, verifier, next }), flowCookie);
+    const terms = req.nextUrl.searchParams.get('terms') === '1';
+    out.cookies.set(FLOW, JSON.stringify({ provider, state, verifier, next, terms }), flowCookie);
     return out;
   } catch {
     return go('/login?error=unavailable');

@@ -1,11 +1,12 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { Brand } from '@/components/PublicNav';
 
 const names = { google: 'Google', github: 'GitHub' };
 const oauthErrors: Record<string, string> = {
+  terms: 'No VerboX account uses that email yet. To create one, tick the box above, then choose Google or GitHub again.',
   failed: 'Sign-in did not finish. Please try again.',
   cancelled: 'Sign-in was cancelled.',
   email: 'That account has no verified email address, or it is already connected to another VerboX account.',
@@ -29,7 +30,10 @@ export default function LoginClient({
   const [create, setCreate] = useState(signup);
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const terms = useRef<HTMLInputElement>(null);
   const [error, setError] = useState((oauthError && oauthErrors[oauthError]) || '');
+  const query = new URLSearchParams({ ...(next && { next }), ...(create && agreed && { terms: '1' }) }).toString();
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError('');
@@ -38,7 +42,10 @@ export default function LoginClient({
       const res = await fetch('/api/verbox/auth/' + (create ? 'signup' : 'login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))),
+        body: JSON.stringify({
+          ...Object.fromEntries(new FormData(e.currentTarget)),
+          ...(create && { terms: agreed }),
+        }),
       });
       if (res.ok) return window.location.assign(destination);
       setError((await res.json()).detail || 'Could not sign in.');
@@ -102,6 +109,27 @@ export default function LoginClient({
               Forgot password?
             </a>
           )}
+          {create && (
+            <label className="vx-terms">
+              <input
+                ref={terms}
+                type="checkbox"
+                checked={agreed}
+                onChange={(e) => setAgreed(e.target.checked)}
+                required
+              />
+              <span>
+                I agree to the{' '}
+                <a href="/terms" target="_blank">
+                  Terms
+                </a>{' '}
+                and{' '}
+                <a href="/privacy" target="_blank">
+                  Privacy policy
+                </a>
+              </span>
+            </label>
+          )}
           {error && <p role="alert">{error}</p>}
           <button className="vx-btn" disabled={busy}>
             {busy ? 'Please wait…' : create ? 'Create account' : 'Log in'}
@@ -112,8 +140,18 @@ export default function LoginClient({
           <div className="vx-social">
             <span>or continue with</span>
             {providers.map((provider) => (
-              <a key={provider} href={`/api/auth/${provider}/start` + (next ? `?next=${next}` : '')}>
-                <i style={{ maskImage: `url(/icons/${provider}.svg)` }} aria-hidden="true" />
+              <a
+                key={provider}
+                href={`/api/auth/${provider}/start` + (query && '?' + query)}
+                onClick={(e) => {
+                  // These buttons also create accounts, so they need the same agreement.
+                  if (create && !agreed) {
+                    e.preventDefault();
+                    terms.current?.reportValidity();
+                  }
+                }}
+              >
+                <i className={provider} aria-hidden="true" />
                 {names[provider]}
               </a>
             ))}
@@ -127,6 +165,7 @@ export default function LoginClient({
               setCreate(!create);
               setError('');
               setVisible(false);
+              setAgreed(false);
             }}
           >
             {create ? 'Log in' : 'Sign up for free'}
@@ -134,15 +173,7 @@ export default function LoginClient({
         </p>
       </main>
       <footer className="vx-auth-foot">
-        {create ? (
-          <>
-            By creating an account, you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy policy</a>.
-          </>
-        ) : (
-          <>
-            <a href="/pricing">Pricing and student credits</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
-          </>
-        )}
+        <a href="/pricing">Pricing and student credits</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
       </footer>
     </div>
   );

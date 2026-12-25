@@ -155,6 +155,7 @@ async def create_user(identity: dict) -> dict | None:
             "email_verified": True,
             "password_hash": unusable,
             "created_at": now(),
+            "terms_accepted_at": now(),
             **new_account(),
         }
         try:
@@ -171,6 +172,7 @@ class CallbackRequest(BaseModel):
     provider: Provider
     code: str = Field(min_length=1, max_length=2048)
     code_verifier: str = Field(pattern=r"^[A-Za-z0-9_-]{43,128}$")
+    terms: bool = False  # Needed only when this sign-in would create an account.
 
 
 @router.post("/callback")
@@ -185,6 +187,8 @@ async def callback(body: CallbackRequest, request: Request):
 
     user = await mongo_client.users.find_one({"email": identity["email"]})
     if not user:
+        if not body.terms:
+            return {"terms_required": True}
         await throttle("signup", source_of(request), 20)
         user = await create_user(identity)
         if user:

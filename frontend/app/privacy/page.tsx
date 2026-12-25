@@ -15,7 +15,8 @@ export default function Privacy() {
       <h2>What we collect</h2>
       <ul>
         <li>
-          <b>Your account:</b> username, email address and a hashed password. We never store the password itself.
+          <b>Your account:</b> username, email address, a hashed password and when you accepted our terms. We
+          never store the password itself.
         </li>
         <li>
           <b>Google or GitHub sign-in:</b> your account ID there, your verified email address and, for GitHub, your

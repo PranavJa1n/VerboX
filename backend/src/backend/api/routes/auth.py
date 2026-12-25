@@ -36,6 +36,7 @@ class SignupRequest(Credentials):
     username: str = Field(min_length=2, max_length=40, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
     email: EmailStr = Field(max_length=254)
     password: str = Field(min_length=12, max_length=72)
+    terms: Literal[True]  # The person accepted the Terms and Privacy policy.
 
 
 class LoginRequest(Credentials):
@@ -72,6 +73,7 @@ async def signup(req: SignupRequest, request: Request):
         "email": req.email.lower(),
         "password_hash": await run_in_threadpool(hash_password, req.password),
         "created_at": now(),
+        "terms_accepted_at": now(),
         **new_account(),
     }
     try:

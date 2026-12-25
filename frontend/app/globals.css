@@ -839,6 +839,30 @@ button:disabled {
 .vx-auth .vx-auth-foot a {
   color: #d6d4d0;
 }
+.vx-auth .vx-auth-center .vx-terms {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: #c4c2be;
+  cursor: pointer;
+}
+.vx-auth .vx-auth-center .vx-terms input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--orange);
+  cursor: pointer;
+}
+.vx-auth .vx-terms a {
+  color: #ff985e;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .vx-legal {
   max-width: 720px;
   padding: 72px 0 90px;
@@ -924,10 +948,16 @@ button:disabled {
   background: #ffffff0a;
 }
 .vx-social i {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
+}
+.vx-social .google {
+  background: url(/icons/google.svg) center / contain no-repeat;
+}
+/* GitHub's mark is one color, so it follows the text. */
+.vx-social .github {
   background: currentColor;
-  mask: center / contain no-repeat;
+  mask: url(/icons/github.svg) center / contain no-repeat;
 }
 /* Fit sign-up on short laptop screens without scrolling. */
 @media (max-height: 820px) {

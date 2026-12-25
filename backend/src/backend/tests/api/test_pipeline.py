@@ -43,7 +43,9 @@ def client():
 
 def register(client, name):
     body = {"username": name, "email": name + "@example.org", "password": "test-password-123"}
-    r = client.post(BASE + "/auth/signup", json=body)
+    assert client.post(BASE + "/auth/signup", json=body).status_code == 422  # Terms not accepted.
+    assert client.post(BASE + "/auth/signup", json={**body, "terms": False}).status_code == 422
+    r = client.post(BASE + "/auth/signup", json={**body, "terms": True})
     assert r.status_code == 201 and r.json()["user"]["credits"] == 50
     return {"Authorization": "Bearer " + r.json()["access_token"]}
 
@@ -88,6 +90,7 @@ def test_auth_and_credit_requests(client, monkeypatch):
             "username": "BUYER",
             "password": "test-password-123",
             "email": "another@example.org",
+            "terms": True,
         },
     )
     assert duplicate.status_code == 409
@@ -762,8 +765,8 @@ def test_google_and_github_sign_in(client, monkeypatch):
     mock = oauth.httpx.MockTransport(answer)
     monkeypatch.setattr(oauth.httpx, "AsyncClient", lambda **kw: real(transport=mock, headers=kw.get("headers")))
 
-    def arrive(provider, code="good"):
-        body = {"provider": provider, "code": code, "code_verifier": "v" * 43}
+    def arrive(provider, code="good", terms=True):
+        body = {"provider": provider, "code": code, "code_verifier": "v" * 43, "terms": terms}
         return client.post(base + "/callback", json=body)
 
     def users(email):
@@ -772,7 +775,11 @@ def test_google_and_github_sign_in(client, monkeypatch):
     # A new person gets an account with trial credits. Signing in again finds the same account.
     google.update(sub="g1", email="Maya@Example.org", email_verified=True)
     assert arrive("google", "stolen").status_code == 400
+    # No account is created until the person accepts the terms. Existing accounts are not asked again.
+    assert arrive("google", terms=False).json() == {"terms_required": True} and users("maya@example.org") == 0
     first = arrive("google").json()
+    assert client.db.users.find_one({"email": "maya@example.org"})["terms_accepted_at"]
+    assert arrive("google", terms=False).json()["user"] == first["user"]
     assert first["user"]["username"] == "maya" and first["user"]["credits"] == 50
     assert arrive("google").json()["user"] == first["user"] and users("maya@example.org") == 1
     me = client.get(BASE + "/auth/me", headers={"Authorization": "Bearer " + first["access_token"]})

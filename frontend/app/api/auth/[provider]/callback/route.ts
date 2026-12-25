@@ -9,7 +9,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ prov
     out.cookies.set(FLOW, '', { ...flowCookie, maxAge: 0 });
     return out;
   };
-  let flow: { provider?: string; state?: string; verifier?: string; next?: string | null } = {};
+  let flow: { provider?: string; state?: string; verifier?: string; next?: string | null; terms?: boolean } = {};
   try {
     flow = JSON.parse(req.cookies.get(FLOW)?.value || '{}');
   } catch {
@@ -24,11 +24,19 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ prov
   if (!code) return finish('/login?error=failed');
 
   try {
-    const res = await backend(req, 'callback', { provider, code, code_verifier: flow.verifier });
+    const res = await backend(req, 'callback', {
+      provider,
+      code,
+      code_verifier: flow.verifier,
+      terms: flow.terms === true,
+    });
     if (res.status === 409) return finish('/login?error=email');
     if (res.status === 429) return finish('/login?error=busy');
     if (!res.ok) return finish('/login?error=' + (res.status >= 500 ? 'unavailable' : 'failed'));
     const data = await res.json();
+    if (data.terms_required) {
+      return finish('/login?mode=signup&error=terms' + (flow.next ? '&next=' + encodeURIComponent(flow.next) : ''));
+    }
     if (data.link_token) {
       const out = finish('/login/connect?provider=' + provider);
       out.cookies.set(LINK, JSON.stringify({ token: data.link_token, next: flow.next }), flowCookie);
