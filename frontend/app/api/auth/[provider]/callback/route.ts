@@ -24,7 +24,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ prov
   if (!code) return finish('/login?error=failed');
 
   try {
-    const res = await backend(req, 'callback', {
+    const res = await backend(req, 'oauth/callback', {
       provider,
       code,
       code_verifier: flow.verifier,

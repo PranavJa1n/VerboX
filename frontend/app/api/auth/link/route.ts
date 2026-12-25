@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { backend, destination, flowCookie, LINK, sessionCookie } from '@/lib/oauth';
+import { backend, destination, flowCookie, LINK, sameOrigin, sessionCookie } from '@/lib/oauth';
 
 export async function POST(req: NextRequest) {
-  if (req.headers.get('origin') !== req.nextUrl.protocol + '//' + req.headers.get('host')) {
+  if (!sameOrigin(req)) {
     return NextResponse.json({ detail: 'Cross-site request denied' }, { status: 403 });
   }
   try {
@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    const res = await backend(req, 'link', { token, password });
+    const res = await backend(req, 'oauth/link', { token, password });
     const data = await res.json();
     if (!res.ok || !data.access_token) {
       const detail = typeof data.detail === 'string' ? data.detail : 'Check your password and try again.';

@@ -1,3 +1,5 @@
+import hmac
+import secrets
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from typing import Literal
@@ -10,6 +12,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from backend.auth.deps import admin, configured_admin_ids, get_current_user
+from backend.auth.mailer import send_signup_code
 from backend.auth.security import decode_access_token
 from backend.auth.security import create_access_token, generate_api_key, hash_password, verify_password
 from backend.auth.source import source_of
@@ -17,6 +20,13 @@ from backend.billing import new_account, now
 from backend.mongo_util.mongo_client import mongo_client
 
 router = APIRouter()
+signups = mongo_client.db.signups  # Sign-ups waiting for their email code.
+CODE_LIFETIME = timedelta(minutes=15)
+CODE_ATTEMPTS = 5
+CODE_SENDS = 5
+RESEND_WAIT = timedelta(seconds=30)
+TAKEN = "Username or email already registered"
+EXPIRED = "This sign-up has expired. Please start again."
 # Equal bcrypt work even when the identifier is unknown.
 DUMMY_HASH = hash_password("unusable")
 
@@ -65,22 +75,110 @@ def session(user):
     }
 
 
-@router.post("/signup", status_code=201)
+async def ensure_available(username: str, email: str):
+    if await mongo_client.users.find_one({"$or": [{"username": username}, {"email": email}]}, {"_id": 1}):
+        raise HTTPException(409, TAKEN)
+
+
+def code_digest(token: str, code: str) -> str:
+    # Only the browser holds the token, so a copy of the database cannot be used to guess the code.
+    return sha256(f"{token}:{code}".encode()).hexdigest()
+
+
+async def send_code(token: str, email: str, username: str):
+    """Replace the code of a pending signup with a new one and email it."""
+    await throttle("signup-email", email, 6)
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    at = now()
+    await signups.update_one(
+        {"_id": sha256(token.encode()).hexdigest()},
+        {
+            "$set": {"code": code_digest(token, code), "attempts": 0, "sent_at": at, "expires": at + CODE_LIFETIME},
+            "$inc": {"sends": 1},
+        },
+    )
+    if not await send_signup_code(email, username, code):
+        raise HTTPException(503, "We could not send your code. Please try again shortly.")
+
+
+@router.post("/signup", status_code=202)
 async def signup(req: SignupRequest, request: Request):
+    """Email a code. The account and its credits exist only after the code comes back."""
     await throttle("signup", source_of(request), 20)
+    username, email = req.username.lower(), req.email.lower()
+    await ensure_available(username, email)
+    token = secrets.token_urlsafe(32)
+    at = now()
+    await signups.insert_one(
+        {
+            "_id": sha256(token.encode()).hexdigest(),
+            "username": username,
+            "email": email,
+            "password_hash": await run_in_threadpool(hash_password, req.password),
+            "terms_accepted_at": at,
+            "sends": 0,
+            "expires": at + CODE_LIFETIME,
+        }
+    )
+    await send_code(token, email, username)
+    return {"verify_token": token, "email": email}
+
+
+class SignupToken(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=20, max_length=128)
+
+
+class SignupCode(SignupToken):
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+@router.post("/signup/verify", status_code=201)
+async def verify_signup(body: SignupCode, request: Request):
+    await throttle("signup-verify", source_of(request), 60)
+    # Count the attempt before comparing, so parallel guesses cannot exceed the limit.
+    pending = await signups.find_one_and_update(
+        {"_id": sha256(body.token.encode()).hexdigest(), "expires": {"$gt": now()}},
+        {"$inc": {"attempts": 1}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if not pending:
+        raise HTTPException(410, EXPIRED)
+    if pending["attempts"] > CODE_ATTEMPTS:
+        raise HTTPException(429, "Too many wrong codes. Send a new code to continue.")
+    if not hmac.compare_digest(pending["code"], code_digest(body.token, body.code)):
+        raise HTTPException(400, "That code is not right. Check the latest email and try again.")
+    if not (await signups.delete_one({"_id": pending["_id"]})).deleted_count:
+        raise HTTPException(410, EXPIRED)
     user = {
-        "username": req.username.lower(),
-        "email": req.email.lower(),
-        "password_hash": await run_in_threadpool(hash_password, req.password),
+        "username": pending["username"],
+        "email": pending["email"],
+        "email_verified": True,
+        "password_hash": pending["password_hash"],
         "created_at": now(),
-        "terms_accepted_at": now(),
+        "terms_accepted_at": pending["terms_accepted_at"],
         **new_account(),
     }
     try:
         await mongo_client.users.insert_one(user)
     except DuplicateKeyError:
-        raise HTTPException(409, "Username or email already registered")
+        raise HTTPException(409, TAKEN)
     return session(user)
+
+
+@router.post("/signup/resend")
+async def resend_signup_code(body: SignupToken):
+    pending = await signups.find_one(
+        {"_id": sha256(body.token.encode()).hexdigest(), "expires": {"$gt": now()}}
+    )
+    if not pending:
+        raise HTTPException(410, EXPIRED)
+    if pending["sends"] >= CODE_SENDS:
+        raise HTTPException(429, "No more codes for this sign-up. Please start again.")
+    if now() - pending["sent_at"].replace(tzinfo=timezone.utc) < RESEND_WAIT:
+        raise HTTPException(429, "Please wait 30 seconds before asking for another code.")
+    await send_code(body.token, pending["email"], pending["username"])
+    return {"email": pending["email"]}
 
 
 @router.post("/login")

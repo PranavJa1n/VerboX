@@ -14,6 +14,8 @@ export const secureCookie = {
 } as const;
 export const FLOW = 'verbox_oauth';
 export const LINK = 'verbox_oauth_link';
+export const SIGNUP = 'verbox_signup';
+export const signupCookie = { ...secureCookie, path: '/', maxAge: 900 } as const;
 export const flowCookie = { ...secureCookie, path: '/api/auth', maxAge: 600 } as const;
 export const sessionCookie = { ...secureCookie, path: '/', maxAge: 43200 } as const;
 
@@ -23,7 +25,7 @@ export const destination = (next?: string | null) => (next && destinations[next]
 export function backend(req: NextRequest, path: string, body?: unknown) {
   const base = process.env.BACKEND_URL?.replace(/\/+$/, '');
   if (!base) throw new Error('BACKEND_URL is not set');
-  return fetch(base + '/auth/oauth/' + path, {
+  return fetch(base + '/auth/' + path, {
     method: 'POST',
     cache: 'no-store',
     redirect: 'error',
@@ -32,6 +34,9 @@ export function backend(req: NextRequest, path: string, body?: unknown) {
     body: JSON.stringify(body),
   });
 }
+
+export const sameOrigin = (req: NextRequest) =>
+  req.headers.get('origin') === req.nextUrl.protocol + '//' + req.headers.get('host');
 
 export function go(location: string) {
   return new NextResponse(null, { status: 303, headers: { Location: location, 'Cache-Control': 'no-store' } });

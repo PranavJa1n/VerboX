@@ -4,7 +4,7 @@ import { visitorHeaders } from '@/lib/visitor';
 type Context = { params: Promise<{ path: string[] }> };
 const reads = /^(auth\/me|projects|billing|billing\/admin|approvals|feedback\/review)$/;
 const writes =
-  /^(auth\/(login|logout|signup|api-key|policy-key|activity|admin-role|forgot-password|reset-password|admin\/reset-link)|projects|feedback\/label|billing\/(requests|admin\/users)|(?:billing\/admin|approvals)\/[a-f0-9]{32})$/;
+  /^(auth\/(login|logout|api-key|policy-key|activity|admin-role|forgot-password|reset-password|admin\/reset-link)|projects|feedback\/label|billing\/(requests|admin\/users)|(?:billing\/admin|approvals)\/[a-f0-9]{32})$/;
 const cookie = {
   httpOnly: true,
   sameSite: 'lax',
@@ -36,7 +36,7 @@ async function handle(req: NextRequest, { params }: Context) {
     res.cookies.set('verbox_token', '', { ...cookie, maxAge: 0 });
     return res;
   }
-  const signIn = path === 'auth/login' || path === 'auth/signup';
+  const signIn = path === 'auth/login';
   // Signing in and password recovery work without a session and never send one upstream.
   const open = signIn || path === 'auth/forgot-password' || path === 'auth/reset-password';
   if (!open && !token) return NextResponse.json({ detail: 'Please log in' }, { status: 401 });
