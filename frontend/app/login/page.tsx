@@ -11,7 +11,8 @@ export default async function LoginPage({
   return (
     <LoginClient
       signup={mode === 'signup'}
-      providers={await enabledProviders()}
+      // Not awaited: the form appears at once, even while the API is starting up.
+      providers={enabledProviders()}
       next={next === 'student' || next === 'billing' ? next : undefined}
       oauthError={error}
       destination={next === 'student' ? '/billing?student=1' : next === 'billing' ? '/billing' : '/'}

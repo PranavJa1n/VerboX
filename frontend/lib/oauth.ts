@@ -42,7 +42,7 @@ export async function enabledProviders(): Promise<Provider[]> {
   try {
     const base = process.env.BACKEND_URL!.replace(/\/+$/, '');
     const res = await fetch(base + '/auth/oauth/providers', {
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(20000),
       ...(process.env.NODE_ENV === 'production' ? { next: { revalidate: 300 } } : { cache: 'no-store' as const }),
     });
     if (!res.ok) return [];

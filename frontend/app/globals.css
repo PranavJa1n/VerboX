@@ -943,6 +943,12 @@ button:disabled {
     border-color 0.18s,
     background 0.18s;
 }
+.vx-social b {
+  flex: 1;
+  height: 46px;
+  border: 1px solid #ffffff14;
+  border-radius: 10px;
+}
 .vx-social a:hover {
   border-color: #ffffff4d;
   background: #ffffff0a;

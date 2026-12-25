@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { Suspense, use, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { Brand } from '@/components/PublicNav';
 
@@ -14,6 +14,30 @@ const oauthErrors: Record<string, string> = {
   unavailable: 'That sign-in method is unavailable right now. Please try again shortly.',
 };
 
+function SocialButtons({
+  providers,
+  query,
+  onClick,
+}: {
+  providers: Promise<(keyof typeof names)[]>;
+  query: string;
+  onClick: (e: MouseEvent) => void;
+}) {
+  const enabled = use(providers);
+  if (!enabled.length) return null;
+  return (
+    <div className="vx-social">
+      <span>or continue with</span>
+      {enabled.map((provider) => (
+        <a key={provider} href={`/api/auth/${provider}/start` + (query && '?' + query)} onClick={onClick}>
+          <i className={provider} aria-hidden="true" />
+          {names[provider]}
+        </a>
+      ))}
+    </div>
+  );
+}
+
 export default function LoginClient({
   signup,
   destination,
@@ -23,7 +47,7 @@ export default function LoginClient({
 }: {
   signup: boolean;
   destination: string;
-  providers: (keyof typeof names)[];
+  providers: Promise<(keyof typeof names)[]>;
   next?: string;
   oauthError?: string;
 }) {
@@ -136,27 +160,27 @@ export default function LoginClient({
             <ArrowRight size={16} />
           </button>
         </form>
-        {providers.length > 0 && (
-          <div className="vx-social">
-            <span>or continue with</span>
-            {providers.map((provider) => (
-              <a
-                key={provider}
-                href={`/api/auth/${provider}/start` + (query && '?' + query)}
-                onClick={(e) => {
-                  // These buttons also create accounts, so they need the same agreement.
-                  if (create && !agreed) {
-                    e.preventDefault();
-                    terms.current?.reportValidity();
-                  }
-                }}
-              >
-                <i className={provider} aria-hidden="true" />
-                {names[provider]}
-              </a>
-            ))}
-          </div>
-        )}
+        <Suspense
+          fallback={
+            <div className="vx-social" aria-hidden="true">
+              <span>or continue with</span>
+              <b />
+              <b />
+            </div>
+          }
+        >
+          <SocialButtons
+            providers={providers}
+            query={query}
+            onClick={(e) => {
+              // These buttons also create accounts, so they need the same agreement.
+              if (create && !agreed) {
+                e.preventDefault();
+                terms.current?.reportValidity();
+              }
+            }}
+          />
+        </Suspense>
         <p>
           {create ? 'Already registered?' : 'New to VerboX?'}{' '}
           <button
