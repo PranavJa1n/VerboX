@@ -1,4 +1,5 @@
 import os
+from datetime import timezone
 from backend.billing import initialize_balance
 from typing import Optional
 from bson import ObjectId
@@ -54,6 +55,7 @@ async def get_current_user(authorization: Optional[str] = Header(default=None)) 
             "policy_key_prefix": 1,
             "credits": 1,
             "portal_admin": 1,
+            "password_changed_at": 1,
         },
     )
     if not user or str(user["_id"]) != payload["uid"]:
@@ -61,6 +63,10 @@ async def get_current_user(authorization: Optional[str] = Header(default=None)) 
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found",
         )
+    changed = user.get("password_changed_at")
+    # A password reset signs out every session issued before it.
+    if changed and payload["iat"] < int(changed.replace(tzinfo=timezone.utc).timestamp()):
+        raise HTTPException(401, "Your password was changed. Log in again.")
 
     if "credits" not in user:
         await initialize_balance(username)

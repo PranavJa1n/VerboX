@@ -216,6 +216,9 @@
 .roleButton:hover {
   border-color: rgb(var(--c-terra));
 }
+.roleButton + .roleButton {
+  margin-left: 6px;
+}
 .notice {
   display: flex;
   gap: 10px;
@@ -369,7 +372,7 @@
     justify-content: space-between;
   }
   .table .access:before {
-    content: 'Admin access';
+    content: 'Access';
     font-size: 12px;
     margin-bottom: 0;
   }

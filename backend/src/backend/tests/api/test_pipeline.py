@@ -2,6 +2,7 @@
 
 import asyncio
 import hmac
+import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -620,3 +621,219 @@ def test_trace_timing_and_identity(client):
     older = topology(project="one", trace_project="two", trace_id="shared")
     assert "shared" not in older["traces"]
     assert older["active_project"] == "one" and len(older["steps"]) == 3
+
+
+def test_password_reset_by_email_and_admin_link(client, monkeypatch):
+    from backend.api.routes import password_reset
+
+    sent = []
+
+    async def capture(to, username, link):
+        sent.append((to, username, link.split("#token=")[1]))
+
+    monkeypatch.setattr(password_reset, "send_reset_email", capture)
+    forgot, reset, login = (BASE + "/auth/" + p for p in ("forgot-password", "reset-password", "login"))
+    # The suite registers many accounts from one address. Clear the signup limit for this test.
+    client.db.auth_limits.delete_many({"_id": {"$regex": "^signup:"}})
+    old_session = register(client, "forgetful")
+    bystander = register(client, "bystander")
+    time.sleep(1.1)  # Token issue times have one-second resolution.
+
+    # Same answer whether or not the account exists. Only a digest of the token is stored.
+    generic = client.post(forgot, json={"identifier": "nobody-here"}).json()
+    assert client.post(forgot, json={"identifier": " Forgetful@Example.org "}).json() == generic
+    assert len(sent) == 1 and sent[0][:2] == ("forgetful@example.org", "forgetful")
+    first = sent[0][2]
+    assert client.db.password_resets.find_one({"_id": first}) is None
+    assert client.db.password_resets.find_one({"_id": password_reset.digest(first)})
+    assert client.post(reset, json={"token": first, "password": "too-short"}).status_code == 422
+    assert client.post(forgot, json={"identifier": "forgetful", "extra": 1}).status_code == 422
+
+    # A newer link retires the older one. Each link works once.
+    client.post(forgot, json={"identifier": "forgetful"})
+    newer = sent[1][2]
+    new_password = {"password": "brand-new-password-1"}
+    assert client.post(reset, json={"token": first, **new_password}).status_code == 400
+    assert client.post(reset, json={"token": newer, **new_password}).status_code == 200
+    assert client.post(reset, json={"token": newer, "password": "another-password-12"}).status_code == 400
+
+    # Existing sessions end, the old password stops working, the new one works.
+    assert client.get(BASE + "/auth/me", headers=old_session).status_code == 401
+    assert client.get(BASE + "/auth/me", headers=bystander).status_code == 200
+    assert client.post(login, json={"identifier": "forgetful", "password": "test-password-123"}).status_code == 401
+    fresh = client.post(login, json={"identifier": "forgetful", **new_password})
+    assert fresh.status_code == 200
+    fresh_session = {"Authorization": "Bearer " + fresh.json()["access_token"]}
+    assert client.get(BASE + "/auth/me", headers=fresh_session).status_code == 200
+
+    # Expired links fail, and each identifier gets at most three emails per window.
+    client.post(forgot, json={"identifier": "forgetful@example.org"})
+    expired = sent[2][2]
+    past = datetime(2000, 1, 1)
+    client.db.password_resets.update_one({"_id": password_reset.digest(expired)}, {"$set": {"expires": past}})
+    assert client.post(reset, json={"token": expired, **new_password}).status_code == 400
+    before = len(sent)
+    assert client.post(forgot, json={"identifier": "forgetful@example.org"}).json() == generic
+    assert len(sent) == before + 1
+    assert client.post(forgot, json={"identifier": "forgetful@example.org"}).json() == generic
+    assert len(sent) == before + 1
+
+    # Admin fallback: password confirmation, members only, recorded on the account.
+    owner = register(client, "resetowner")
+    delegate = register(client, "resetdelegate")
+    member = register(client, "lostmember")
+
+    def uid(name):
+        return str(client.db.users.find_one({"username": name})["_id"])
+
+    monkeypatch.setenv("VERBOX_ADMIN_USER_IDS", uid("resetowner"))
+    client.db.users.update_one({"username": "resetdelegate"}, {"$set": {"portal_admin": True}})
+    route = BASE + "/auth/admin/reset-link"
+
+    def make(actor, target, password="test-password-123"):
+        return client.post(route, headers=actor, json={"user_id": uid(target), "password": password})
+
+    assert client.post(route, json={"user_id": uid("lostmember"), "password": "x"}).status_code == 401
+    assert make(member, "bystander").status_code == 403
+    assert make(owner, "lostmember", password="wrong").status_code == 403
+    assert make(owner, "resetowner").status_code == 403
+    assert make(owner, "resetdelegate").status_code == 403
+    assert make(delegate, "resetowner").status_code == 403
+    issued = make(delegate, "lostmember")
+    assert issued.status_code == 200 and issued.json()["username"] == "lostmember"
+    token = issued.json()["link"].split("#token=")[1]
+    assert client.post(reset, json={"token": token, "password": "member-new-password"}).status_code == 200
+    history = client.db.users.find_one({"username": "lostmember"})["reset_history"]
+    assert [entry["by"] for entry in history] == [uid("resetdelegate")]
+    monkeypatch.setenv("VERBOX_ADMIN_USER_IDS", "")
+
+
+def test_reset_email_template(monkeypatch):
+    from backend.auth import mailer
+
+    page = mailer.render_reset_html("<b>x</b>", 'http://localhost/reset-password#token=a"b')
+    assert "&lt;b&gt;x&lt;/b&gt;" in page and "<b>x</b>" not in page
+    assert page.count("#token=a&quot;b") == 1
+    assert "{{" not in page and "<!--" not in page and "cid:verbox-logo" in page
+
+    sent = []
+    real = mailer.httpx.AsyncClient
+    respond = mailer.httpx.MockTransport(lambda r: sent.append(r) or mailer.httpx.Response(200, json={}))
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setattr(mailer.httpx, "AsyncClient", lambda **_: real(transport=respond))
+    asyncio.run(mailer.send_reset_email("a@example.org", "a", "http://localhost/#token=t"))
+    body = json.loads(sent[0].content)
+    assert body["to"] == ["a@example.org"] and "#token=t" in body["text"]
+    assert body["attachments"][0]["content_id"] == "verbox-logo" and body["attachments"][0]["content"]
+
+
+def test_google_and_github_sign_in(client, monkeypatch):
+    from backend.api.routes import oauth
+
+    base = BASE + "/auth/oauth"
+    client.db.auth_limits.delete_many({"_id": {"$regex": "^signup:"}})
+    for name in ("GOOGLE", "GITHUB"):
+        monkeypatch.delenv(name + "_CLIENT_ID", raising=False)
+    begin = {"provider": "google", "state": "s" * 40, "code_challenge": "c" * 43}
+    assert client.get(base + "/providers").json() == {"providers": []}
+    assert client.post(base + "/start", json=begin).status_code == 404
+    for name in ("GOOGLE", "GITHUB"):
+        monkeypatch.setenv(name + "_CLIENT_ID", "id-" + name)
+        monkeypatch.setenv(name + "_CLIENT_SECRET", "secret-" + name)
+    assert client.get(base + "/providers").json() == {"providers": ["google", "github"]}
+    url = client.post(base + "/start", json=begin).json()["url"]
+    assert url.startswith("https://accounts.google.com/") and "secret" not in url
+    assert "code_challenge_method=S256" in url and "state=" + "s" * 40 in url
+    assert client.post(base + "/start", json={**begin, "provider": "evil"}).status_code == 422
+
+    google, github, emails = {}, {}, []
+
+    def answer(request):
+        reply = oauth.httpx.Response
+        if request.method == "POST":
+            assert b"code_verifier=" + b"v" * 43 in request.content and b"client_secret=" in request.content
+            return reply(200, json={"access_token": "t"} if b"code=good" in request.content else {"error": "bad"})
+        assert request.headers["authorization"] == "Bearer t"
+        if "google" in request.url.host:
+            return reply(200, json=google)
+        return reply(200, json=emails if request.url.path.endswith("/emails") else github)
+
+    real = oauth.httpx.AsyncClient
+    mock = oauth.httpx.MockTransport(answer)
+    monkeypatch.setattr(oauth.httpx, "AsyncClient", lambda **kw: real(transport=mock, headers=kw.get("headers")))
+
+    def arrive(provider, code="good"):
+        body = {"provider": provider, "code": code, "code_verifier": "v" * 43}
+        return client.post(base + "/callback", json=body)
+
+    def users(email):
+        return client.db.users.count_documents({"email": email})
+
+    # A new person gets an account with trial credits. Signing in again finds the same account.
+    google.update(sub="g1", email="Maya@Example.org", email_verified=True)
+    assert arrive("google", "stolen").status_code == 400
+    first = arrive("google").json()
+    assert first["user"]["username"] == "maya" and first["user"]["credits"] == 50
+    assert arrive("google").json()["user"] == first["user"] and users("maya@example.org") == 1
+    me = client.get(BASE + "/auth/me", headers={"Authorization": "Bearer " + first["access_token"]})
+    assert me.json()["email"] == "maya@example.org"
+
+    # GitHub with the same proven email joins that account.
+    github.update(id=77, login="maya-dev")
+    emails[:] = [
+        {"email": "other@example.org", "primary": False, "verified": True},
+        {"email": "maya@example.org", "primary": True, "verified": True},
+    ]
+    assert arrive("github").json()["user"]["username"] == "maya"
+
+    # Unverified provider emails are refused. A taken username gets a suffix.
+    google.update(sub="g2", email="new@example.org", email_verified=False)
+    assert arrive("google").status_code == 409 and users("new@example.org") == 0
+    emails[:] = [{"email": "gh@example.org", "primary": True, "verified": False}]
+    github.update(id=78, login="maya")
+    assert arrive("github").status_code == 409
+    emails[0]["verified"] = True
+    assert arrive("github").json()["user"]["username"].startswith("maya-")
+
+    # An existing password account is never handed over without its password.
+    register(client, "squatter")
+    google.update(sub="g3", email="squatter@example.org", email_verified=True)
+    pending = arrive("google").json()
+    assert set(pending) == {"link_token"}
+    guess = {"token": pending["link_token"], "password": "wrong"}
+    assert client.post(base + "/link", json=guess).status_code == 401
+    assert client.db.identities.find_one({"_id": "google:g3"}) is None
+    right = {**guess, "password": "test-password-123"}
+    assert client.post(base + "/link", json=right).json()["user"]["username"] == "squatter"
+    assert client.post(base + "/link", json=right).status_code == 400
+    assert arrive("google").json()["user"]["username"] == "squatter"
+
+
+def test_rate_limits_count_dashboard_visitors_separately(client, monkeypatch):
+    from backend.auth import source
+
+    key = "test-proxy-secret-with-32-characters!"
+    monkeypatch.setattr(source, "PROXY_SECRET", key)
+    client.db.auth_limits.delete_many({"_id": {"$regex": "^reset:"}})
+
+    def attempt(address, proxy=key):
+        headers = {"X-VerboX-Client": address, "X-VerboX-Proxy": proxy}
+        body = {"token": "x" * 40, "password": "long-enough-password"}
+        return client.post(BASE + "/auth/reset-password", json=body, headers=headers).status_code
+
+    # One visitor using up the limit does not affect another.
+    assert [attempt("203.0.113.5") for _ in range(21)] == [400] * 20 + [429]
+    assert attempt("203.0.113.6") == 400
+
+    # Changing address without the right secret does not avoid the limit or use up a visitor's.
+    faked = [attempt(f"198.51.100.{i}", "wrong") for i in range(21)]
+    assert faked == [400] * 20 + [429]
+    assert attempt("198.51.100.1") == 400
+
+    # An IPv6 network counts once, and an IPv4 address counts the same in either notation.
+    assert [attempt(f"2001:db8:1:2::{i:x}") for i in range(21)] == [400] * 20 + [429]
+    assert attempt("2001:db8:1:3::1") == 400
+    assert attempt("::ffff:203.0.113.5") == 429
+    # A malformed address falls back to the shared limit, which is already used up.
+    assert attempt("not-an-address") == 429
+    client.db.auth_limits.delete_many({"_id": {"$regex": "^reset:"}})
