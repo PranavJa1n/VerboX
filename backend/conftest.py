@@ -10,6 +10,7 @@ os.environ.update(
     PREVIOUS_API_KEY_PEPPER="",
     KEY_MIGRATION_UNTIL="0",
     VERBOX_ADMIN_USER_IDS="",
+    PROXY_SECRET="",
     REDIS_HOST="127.0.0.1",
     REDIS_PORT="6398",
     MONGO_URI="mongodb://127.0.0.1:" + str(int(os.getenv("VERBOX_TEST_MONGO_PORT", "27017"))),

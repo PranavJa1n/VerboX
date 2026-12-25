@@ -108,4 +108,10 @@ jobs:
             --output none \
             --set-env-vars JWT_SECRET=secretref:verbox-jwt API_KEY_PEPPER=secretref:verbox-pepper \
               AZURE_OPENAI_ENDPOINT=secretref:verbox-llm-url VERBOX_ADMIN_USER_IDS=secretref:verbox-admin \
+              RESEND_API_KEY=secretref:verbox-resend \
+              "EMAIL_FROM=VerboX <noreply@mail.akshatcodes.me>" \
+              APP_URL=https://verbox.akshatcodes.me \
+              GOOGLE_CLIENT_ID=secretref:verbox-google-id GOOGLE_CLIENT_SECRET=secretref:verbox-google-secret \
+              GITHUB_CLIENT_ID=secretref:verbox-github-id GITHUB_CLIENT_SECRET=secretref:verbox-github-secret \
+              PROXY_SECRET=secretref:verbox-proxy \
               REDIS_TLS=true "${migration[@]}"

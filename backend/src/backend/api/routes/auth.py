@@ -12,6 +12,7 @@ from pymongo.errors import DuplicateKeyError
 from backend.auth.deps import admin, configured_admin_ids, get_current_user
 from backend.auth.security import decode_access_token
 from backend.auth.security import create_access_token, generate_api_key, hash_password, verify_password
+from backend.auth.source import source_of
 from backend.billing import new_account, now
 from backend.mongo_util.mongo_client import mongo_client
 
@@ -35,6 +36,7 @@ class SignupRequest(Credentials):
     username: str = Field(min_length=2, max_length=40, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
     email: EmailStr = Field(max_length=254)
     password: str = Field(min_length=12, max_length=72)
+    terms: Literal[True]  # The person accepted the Terms and Privacy policy.
 
 
 class LoginRequest(Credentials):
@@ -65,12 +67,13 @@ def session(user):
 
 @router.post("/signup", status_code=201)
 async def signup(req: SignupRequest, request: Request):
-    await throttle("signup", request.client.host if request.client else "unknown", 20)
+    await throttle("signup", source_of(request), 20)
     user = {
         "username": req.username.lower(),
         "email": req.email.lower(),
         "password_hash": await run_in_threadpool(hash_password, req.password),
         "created_at": now(),
+        "terms_accepted_at": now(),
         **new_account(),
     }
     try:
@@ -84,7 +87,7 @@ async def signup(req: SignupRequest, request: Request):
 async def login(req: LoginRequest, request: Request):
     ident = req.identifier.strip().lower()
     await throttle("login", ident, 12)
-    await throttle("source", request.client.host if request.client else "unknown", 120)
+    await throttle("source", source_of(request), 120)
     user = await mongo_client.users.find_one({"$or": [{"username": ident}, {"email": ident}]})
     matches = await run_in_threadpool(
         verify_password, req.password, user["password_hash"] if user else DUMMY_HASH

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { visitorHeaders } from '@/lib/visitor';
 
 type Context = { params: Promise<{ path: string[] }> };
 const reads = /^(auth\/me|projects|billing|billing\/admin|approvals|feedback\/review)$/;
 const writes =
-  /^(auth\/(login|logout|signup|api-key|policy-key|activity|admin-role)|projects|feedback\/label|billing\/(requests|admin\/users)|(?:billing\/admin|approvals)\/[a-f0-9]{32})$/;
+  /^(auth\/(login|logout|signup|api-key|policy-key|activity|admin-role|forgot-password|reset-password|admin\/reset-link)|projects|feedback\/label|billing\/(requests|admin\/users)|(?:billing\/admin|approvals)\/[a-f0-9]{32})$/;
 const cookie = {
   httpOnly: true,
   sameSite: 'lax',
@@ -36,7 +37,9 @@ async function handle(req: NextRequest, { params }: Context) {
     return res;
   }
   const signIn = path === 'auth/login' || path === 'auth/signup';
-  if (!signIn && !token) return NextResponse.json({ detail: 'Please log in' }, { status: 401 });
+  // Signing in and password recovery work without a session and never send one upstream.
+  const open = signIn || path === 'auth/forgot-password' || path === 'auth/reset-password';
+  if (!open && !token) return NextResponse.json({ detail: 'Please log in' }, { status: 401 });
   if (!base) return NextResponse.json({ detail: 'Service unavailable' }, { status: 503 });
 
   try {
@@ -49,7 +52,8 @@ async function handle(req: NextRequest, { params }: Context) {
       signal: AbortSignal.timeout(30000),
       headers: {
         'Content-Type': 'application/json',
-        ...(!signIn ? { Authorization: 'Bearer ' + token } : {}),
+        ...(open ? visitorHeaders(req) : {}),
+        ...(!open ? { Authorization: 'Bearer ' + token } : {}),
       },
       body,
     });
@@ -60,7 +64,7 @@ async function handle(req: NextRequest, { params }: Context) {
         { detail: typeof data.detail === 'string' ? data.detail : 'Check your input.' },
         { status: upstream.status },
       );
-      if (upstream.status === 401 && !signIn) res.cookies.delete('verbox_token');
+      if (upstream.status === 401 && !open) res.cookies.delete('verbox_token');
       return res;
     }
     if (signIn) {

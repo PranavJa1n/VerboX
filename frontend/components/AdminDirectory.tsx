@@ -7,9 +7,12 @@ import {
   ArrowUp,
   ArrowUpDown,
   ChevronLeft,
+  Check,
   ChevronRight,
   Clock3,
   Coins,
+  Copy,
+  KeyRound,
   LockKeyhole,
   RefreshCw,
   Search,
@@ -163,6 +166,129 @@ function RoleDialog({
   );
 }
 
+function ResetDialog({ member, close }: { member: Member; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [link, setLink] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const form = event.currentTarget;
+    const password = new FormData(form).get('password');
+    form.reset();
+    setError('');
+    setSaving(true);
+    try {
+      const result = await api<{ link: string }>('auth/admin/reset-link', { user_id: member.user_id, password });
+      setLink(result.link);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+    setSaving(false);
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+    } catch {
+      setError('Copy failed. Select the link and copy it manually.');
+    }
+  }
+
+  return (
+    <dialog
+      className={styles.dialog}
+      ref={dialog}
+      aria-labelledby="reset-title"
+      onCancel={(event) => {
+        if (saving) event.preventDefault();
+      }}
+      onClose={close}
+    >
+      <form onSubmit={submit} method="post">
+        <h2 id="reset-title">
+          <KeyRound size={22} />
+          {link ? 'Reset link ready' : 'Create a password reset link?'}
+        </h2>
+        <div className={styles.account}>
+          <strong>{member.username}</strong>
+          <span>{member.email}</span>
+        </div>
+        {link ? (
+          <>
+            <p>
+              Send this link to {member.username} through a private channel. It works once and expires in 30
+              minutes. Creating another link cancels this one.
+            </p>
+            <input
+              className="work-field"
+              readOnly
+              value={link}
+              aria-label="Password reset link"
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          </>
+        ) : (
+          <>
+            <p>
+              Use this only when the person cannot receive the reset email, for example because their signup
+              email is wrong. Anyone holding the link can take over the account.
+            </p>
+            <p className={styles.caution}>
+              Confirm the person&apos;s identity first. VerboX does not verify signup emails.
+            </p>
+            <label>
+              Your password
+              <input
+                className="work-field"
+                type="password"
+                name="password"
+                required
+                maxLength={72}
+                autoComplete="current-password"
+                disabled={saving}
+              />
+            </label>
+          </>
+        )}
+        {error && (
+          <p className={styles.caution} role="alert">
+            {error}
+          </p>
+        )}
+        <div className={styles.actions}>
+          <button
+            className="work-btn subtle"
+            type="button"
+            onClick={() => dialog.current?.close()}
+            disabled={saving}
+          >
+            {link ? 'Done' : 'Cancel'}
+          </button>
+          {link ? (
+            <button className="work-btn" type="button" onClick={copy}>
+              {copied ? <Check size={15} /> : <Copy size={15} />}
+              {copied ? 'Copied' : 'Copy link'}
+            </button>
+          ) : (
+            <button className="work-btn" disabled={saving} type="submit">
+              {saving ? 'Creating…' : 'Create link'}
+            </button>
+          )}
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
 function duration(ms: number | null) {
   if (ms === null) return 'No data';
   if (ms < 1000 && ms > 0) return '<1s';
@@ -196,6 +322,7 @@ export default function AdminDirectory({ onPending }: { onPending: (count: numbe
     admins_only: false,
   });
   const [target, setTarget] = useState<Member>();
+  const [resetTarget, setResetTarget] = useState<Member>();
   const [notice, setNotice] = useState('');
   const [text, setText] = useState('');
   const [data, setData] = useState<Directory>();
@@ -356,7 +483,7 @@ export default function AdminDirectory({ onPending }: { onPending: (count: numbe
                         </th>
                       );
                     })}
-                    <th scope="col">Admin access</th>
+                    <th scope="col">Access</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -400,6 +527,7 @@ export default function AdminDirectory({ onPending }: { onPending: (count: numbe
                         ) : row.is_self ? (
                           <span className={styles.protected}>Your account</span>
                         ) : (
+                          <>
                           <button
                             type="button"
                             className={styles.roleButton}
@@ -422,6 +550,21 @@ export default function AdminDirectory({ onPending }: { onPending: (count: numbe
                               </>
                             )}
                           </button>
+                          {row.role === 'member' && (
+                            <button
+                              type="button"
+                              className={styles.roleButton}
+                              disabled={loading}
+                              aria-label={'Create password reset link for ' + row.username}
+                              onClick={() => {
+                                setNotice('');
+                                setResetTarget(row);
+                              }}
+                            >
+                              <KeyRound size={14} /> Reset link
+                            </button>
+                          )}
+                          </>
                         )}
                       </td>
                     </tr>
@@ -466,6 +609,7 @@ export default function AdminDirectory({ onPending }: { onPending: (count: numbe
             </p>
           ))}
       </section>
+      {resetTarget && <ResetDialog member={resetTarget} close={() => setResetTarget(undefined)} />}
       {target && (
         <RoleDialog
           member={target}

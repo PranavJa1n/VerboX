@@ -62,6 +62,8 @@ export function PublicFooter() {
       <a href={docs}>SDK docs</a>
       <a href="https://pypi.org/project/verbox/">PyPI</a>
       <a href="/about">About</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
     </footer>
   );
 }
