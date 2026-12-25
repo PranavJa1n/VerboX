@@ -6,7 +6,7 @@ import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import fakeredis
@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pymongo import MongoClient
 
-from backend.api.routes import traces, evaluate
+from backend.api.routes import auth, traces, evaluate
 from backend.auth.security import hash_api_key
 from backend.judge.schema import Verdict, Flag
 from backend.main import app
@@ -35,8 +35,15 @@ def client():
     uri, name = os.environ["MONGO_URI"], os.environ["MONGODB_DB_NAME"]
     assert uri.startswith("mongodb://127.0.0.1:") and name.startswith("test_verbox_")
     with MongoClient(uri, serverSelectionTimeoutMS=2500) as db:
-        with TestClient(app) as c:
-            c.db = db[name]
+        codes = {}
+
+        async def capture(to, username, code):
+            codes[to] = code
+            return True
+
+        with pytest.MonkeyPatch.context() as patch, TestClient(app) as c:
+            patch.setattr(auth, "send_signup_code", capture)
+            c.db, c.codes = db[name], codes
             yield c
         db.drop_database(name)
 
@@ -46,6 +53,9 @@ def register(client, name):
     assert client.post(BASE + "/auth/signup", json=body).status_code == 422  # Terms not accepted.
     assert client.post(BASE + "/auth/signup", json={**body, "terms": False}).status_code == 422
     r = client.post(BASE + "/auth/signup", json={**body, "terms": True})
+    assert r.status_code == 202 and "access_token" not in r.json()
+    proof = {"token": r.json()["verify_token"], "code": client.codes[body["email"]]}
+    r = client.post(BASE + "/auth/signup/verify", json=proof)
     assert r.status_code == 201 and r.json()["user"]["credits"] == 50
     return {"Authorization": "Bearer " + r.json()["access_token"]}
 
@@ -802,8 +812,9 @@ def test_google_and_github_sign_in(client, monkeypatch):
     emails[0]["verified"] = True
     assert arrive("github").json()["user"]["username"].startswith("maya-")
 
-    # An existing password account is never handed over without its password.
+    # An account from before sign-up codes is never handed over without its password.
     register(client, "squatter")
+    client.db.users.update_one({"username": "squatter"}, {"$unset": {"email_verified": ""}})
     google.update(sub="g3", email="squatter@example.org", email_verified=True)
     pending = arrive("google").json()
     assert set(pending) == {"link_token"}
@@ -844,3 +855,78 @@ def test_rate_limits_count_dashboard_visitors_separately(client, monkeypatch):
     # A malformed address falls back to the shared limit, which is already used up.
     assert attempt("not-an-address") == 429
     client.db.auth_limits.delete_many({"_id": {"$regex": "^reset:"}})
+
+
+def test_signup_needs_the_emailed_code(client, monkeypatch):
+    client.db.auth_limits.delete_many({"_id": {"$regex": "^signup"}})
+    start, verify, resend = (BASE + "/auth/signup" + p for p in ("", "/verify", "/resend"))
+    person = {"username": "Ravi", "email": "Ravi@Example.org", "password": "test-password-123", "terms": True}
+
+    def users():
+        return client.db.users.count_documents({"email": "ravi@example.org"})
+
+    def wrong(code):
+        return f"{(int(code) + 1) % 1_000_000:06d}"
+
+    # Nothing exists until the code comes back. Neither the code nor the token is stored readable.
+    token = client.post(start, json=person).json()["verify_token"]
+    code = client.codes["ravi@example.org"]
+    pending = client.db.signups.find_one({"username": "ravi"})
+    assert users() == 0 and token not in str(pending) and code != pending["code"]
+    login = {"identifier": "ravi", "password": person["password"]}
+    assert client.post(BASE + "/auth/login", json=login).status_code == 401
+    assert client.post(verify, json={"token": "x" * 40, "code": code}).status_code == 410
+    assert client.post(verify, json={"token": token, "code": "12ab56"}).status_code == 422
+
+    # Five wrong guesses use up the code, even if the next one is right.
+    guesses = [client.post(verify, json={"token": token, "code": wrong(code)}).status_code for _ in range(5)]
+    assert guesses == [400] * 5
+    assert client.post(verify, json={"token": token, "code": code}).status_code == 429 and users() == 0
+
+    # A new code has a short wait and retires the old one.
+    assert client.post(resend, json={"token": token}).status_code == 429
+    early = {"$set": {"sent_at": datetime.now(timezone.utc) - timedelta(minutes=1)}}
+    client.db.signups.update_one({"username": "ravi"}, early)
+    monkeypatch.setattr(auth.secrets, "randbelow", lambda _: int(wrong(code)))
+    assert client.post(resend, json={"token": token}).status_code == 200
+    assert client.post(verify, json={"token": token, "code": code}).status_code == 400
+    done = client.post(verify, json={"token": token, "code": wrong(code)})
+    assert done.status_code == 201 and done.json()["user"]["credits"] == 50
+    saved = client.db.users.find_one({"username": "ravi"})
+    assert saved["email_verified"] is True and saved["terms_accepted_at"]
+    assert client.post(BASE + "/auth/login", json=login).status_code == 200
+    # The code works once, and the name and email are now taken.
+    assert client.post(verify, json={"token": token, "code": wrong(code)}).status_code == 410
+    assert client.post(start, json=person).status_code == 409 and users() == 1
+
+    # Two people can start with one username. The first to confirm gets it.
+    tokens = [
+        client.post(start, json={**person, "username": "same", "email": f"{n}@example.org"}).json()["verify_token"]
+        for n in ("one", "two")
+    ]
+    first, second = (
+        client.post(verify, json={"token": t, "code": client.codes[f"{n}@example.org"]}).status_code
+        for t, n in zip(tokens, ("one", "two"))
+    )
+    assert (first, second) == (201, 409)
+
+    # An expired sign-up cannot be finished, and a failed email is reported.
+    late = client.post(start, json={**person, "username": "late", "email": "late@example.org"}).json()
+    past = {"$set": {"expires": datetime.now(timezone.utc) - timedelta(seconds=1)}}
+    client.db.signups.update_one({"username": "late"}, past)
+    proof = {"token": late["verify_token"], "code": client.codes["late@example.org"]}
+    assert client.post(verify, json=proof).status_code == 410
+
+    async def fail(*_):
+        return False
+
+    monkeypatch.setattr(auth, "send_signup_code", fail)
+    assert client.post(start, json={**person, "username": "nomail", "email": "nomail@example.org"}).status_code == 503
+
+
+def test_signup_code_email():
+    from backend.auth.mailer import render
+
+    page = render("verify_email.html", username="<b>eve</b>", code="012345")
+    assert "012345" in page and "&lt;b&gt;eve" in page and "<b>eve" not in page
+    assert "{{" not in page and "<!--\n" not in page and "cid:verbox-logo" in page

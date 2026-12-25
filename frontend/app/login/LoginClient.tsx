@@ -63,16 +63,17 @@ export default function LoginClient({
     setError('');
     setBusy(true);
     try {
-      const res = await fetch('/api/verbox/auth/' + (create ? 'signup' : 'login'), {
+      const res = await fetch(create ? '/api/auth/signup' : '/api/verbox/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...Object.fromEntries(new FormData(e.currentTarget)),
-          ...(create && { terms: agreed }),
+          ...(create && { terms: agreed, next }),
         }),
       });
-      if (res.ok) return window.location.assign(destination);
-      setError((await res.json()).detail || 'Could not sign in.');
+      const data = await res.json();
+      if (res.ok) return window.location.assign(data.destination || destination);
+      setError(data.detail || 'Could not sign in.');
     } catch {
       setError('Connection failed. Please try again.');
     }

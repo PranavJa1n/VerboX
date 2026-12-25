@@ -9,7 +9,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ prov
   const verifier = randomBytes(32).toString('base64url');
   const code_challenge = createHash('sha256').update(verifier).digest('base64url');
   try {
-    const res = await backend(req, 'start', { provider, state, code_challenge });
+    const res = await backend(req, 'oauth/start', { provider, state, code_challenge });
     if (!res.ok) return go('/login?error=unavailable');
     const out = go((await res.json()).url);
     const next = req.nextUrl.searchParams.get('next');

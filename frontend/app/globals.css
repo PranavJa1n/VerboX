@@ -863,6 +863,21 @@ button:disabled {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.vx-auth .vx-auth-email {
+  color: #faf9f6;
+  overflow-wrap: anywhere;
+}
+.vx-auth .vx-auth-center .vx-code {
+  font-family: 'JetBrains Mono Variable', monospace;
+  font-size: 26px;
+  letter-spacing: 0.4em;
+  text-indent: 0.4em;
+  text-align: center;
+}
+.vx-auth p button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
 .vx-legal {
   max-width: 720px;
   padding: 72px 0 90px;

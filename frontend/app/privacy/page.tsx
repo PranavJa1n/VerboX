@@ -46,7 +46,7 @@ export default function Privacy() {
 
       <h2>How we use it</h2>
       <ul>
-        <li>To sign you in, keep your account secure and send password reset emails.</li>
+        <li>To sign you in, keep your account secure, and send verification codes and password reset emails.</li>
         <li>To check tool calls against your policies, run audits and show the results to you.</li>
         <li>To count credits, answer credit requests and give support.</li>
         <li>To understand how much VerboX is used and fix problems.</li>
@@ -74,7 +74,7 @@ export default function Privacy() {
           <b>Vercel</b> hosts the website.
         </li>
         <li>
-          <b>Resend</b> delivers password reset emails.
+          <b>Resend</b> delivers verification codes and password reset emails.
         </li>
         <li>
           <b>Google Analytics</b> may measure visits to our home page.
@@ -92,15 +92,16 @@ export default function Privacy() {
 
       <h2>Cookies</h2>
       <p>
-        We use one cookie to keep you signed in for up to 12 hours, and short-lived cookies while you sign in with
-        Google or GitHub. Your light or dark theme choice is saved in your browser. Google Analytics may set its own
+        We use one cookie to keep you signed in for up to 12 hours, and short-lived cookies while you sign up or
+        sign in with Google or GitHub. Your light or dark theme choice is saved in your browser. Google Analytics may set its own
         cookies on the home page.
       </p>
 
       <h2>How long we keep it</h2>
       <p>
-        We keep account and agent activity records until you ask us to delete them. Password reset links stop working
-        after 30 minutes, and their records are then removed automatically.
+        We keep account and agent activity records until you ask us to delete them. Unfinished sign-ups are
+        removed automatically after about 15 minutes. Password reset links stop working after 30 minutes, and their
+        records are then removed automatically.
       </p>
 
       <h2>Your choices</h2>

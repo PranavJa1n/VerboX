@@ -42,6 +42,7 @@ class MongoClient:
         await self.db.password_resets.create_index("expires", expireAfterSeconds=0)
         await self.db.password_resets.create_index("user_id")
         await self.db.identity_links.create_index("expires", expireAfterSeconds=0)
+        await self.db.signups.create_index("expires", expireAfterSeconds=0)
         await self.projects.create_index([("username", 1), ("name", 1)], unique=True)
         await self.policies.create_index([("username", 1), ("project", 1)], unique=True)
         await self.verdicts.create_index([("username", 1), ("evaluated_at", -1)])

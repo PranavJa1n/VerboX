@@ -3,7 +3,7 @@
 The dashboard server keeps the state and PKCE verifier in an HttpOnly cookie. This API holds
 the client secrets, talks to the provider and decides which account the person gets.
 
-VerboX does not verify signup emails, so an account that already uses the provider's email may
+Accounts from before sign-up codes have unverified emails, so an account that already uses the provider's email may
 have been created by someone else. Such an account is only connected after its password is given.
 """
 
