@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, type FormEvent } from 'react';
 import { ArrowLeft, Inbox as InboxIcon, Mail, RefreshCw, Users } from 'lucide-react';
 import AdminDirectory from './AdminDirectory';
 import PortalActivity from './PortalActivity';
+import TermsGate from './TermsGate';
 import { api, errorMessage, utc } from '@/lib/api';
 import { Brand } from './PublicNav';
 import ThemeToggle from './ThemeToggle';
@@ -133,6 +134,7 @@ export default function Accounts({ admin = false, student = false }) {
         </div>
       </header>
       {(admin || account) && <PortalActivity />}
+      <TermsGate />
       <main className={`w-[92%] ${admin ? 'max-w-7xl' : 'max-w-5xl'} mx-auto space-y-5 py-8`}>
         <div className="flex flex-wrap justify-between gap-3 items-center">
           <div>

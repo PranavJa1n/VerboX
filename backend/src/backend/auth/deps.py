@@ -1,5 +1,5 @@
 import os
-from datetime import timezone
+from datetime import datetime, timezone
 from backend.billing import initialize_balance
 from typing import Optional
 from bson import ObjectId
@@ -8,6 +8,11 @@ import jwt
 
 from backend.auth.security import decode_access_token, hash_api_key, previous_api_key_hash
 from backend.mongo_util.mongo_client import mongo_client
+
+
+# Accounts that last accepted the terms before this moment are asked again in the dashboard.
+# After an important change to /terms or /privacy, set it to the release time in UTC.
+TERMS_UPDATED = datetime(2026, 12, 25, tzinfo=timezone.utc)
 
 
 def configured_admin_ids() -> set[str]:
@@ -56,6 +61,7 @@ async def get_current_user(authorization: Optional[str] = Header(default=None)) 
             "credits": 1,
             "portal_admin": 1,
             "password_changed_at": 1,
+            "terms_accepted_at": 1,
         },
     )
     if not user or str(user["_id"]) != payload["uid"]:
@@ -71,8 +77,10 @@ async def get_current_user(authorization: Optional[str] = Header(default=None)) 
     if "credits" not in user:
         await initialize_balance(username)
         user = await mongo_client.users.find_one({"username": username})
+    accepted = user.get("terms_accepted_at")
     return {
         "is_admin": has_admin_access(user),
+        "terms_due": not accepted or accepted.replace(tzinfo=timezone.utc) < TERMS_UPDATED,
         "credits": user["credits"],
         "username": user["username"],
         "email": user["email"],

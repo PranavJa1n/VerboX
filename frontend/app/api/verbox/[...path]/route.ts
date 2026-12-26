@@ -4,7 +4,7 @@ import { visitorHeaders } from '@/lib/visitor';
 type Context = { params: Promise<{ path: string[] }> };
 const reads = /^(auth\/me|projects|billing|billing\/admin|approvals|feedback\/review)$/;
 const writes =
-  /^(auth\/(login|logout|api-key|policy-key|activity|admin-role|forgot-password|reset-password|admin\/reset-link)|projects|feedback\/label|billing\/(requests|admin\/users)|(?:billing\/admin|approvals)\/[a-f0-9]{32})$/;
+  /^(auth\/(login|logout|terms|api-key|policy-key|activity|admin-role|forgot-password|reset-password|admin\/reset-link)|projects|feedback\/label|billing\/(requests|admin\/users)|(?:billing\/admin|approvals)\/[a-f0-9]{32})$/;
 const cookie = {
   httpOnly: true,
   sameSite: 'lax',

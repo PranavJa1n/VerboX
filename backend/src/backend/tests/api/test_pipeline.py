@@ -930,3 +930,29 @@ def test_signup_code_email():
     page = render("verify_email.html", username="<b>eve</b>", code="012345")
     assert "012345" in page and "&lt;b&gt;eve" in page and "<b>eve" not in page
     assert "{{" not in page and "<!--\n" not in page and "cid:verbox-logo" in page
+
+
+def test_existing_accounts_accept_updated_terms(client, monkeypatch):
+    from backend.auth import deps
+
+    client.db.auth_limits.delete_many({"_id": {"$regex": "^signup"}})
+    session, other = register(client, "termsuser"), register(client, "termsother")
+
+    def due(headers=session):
+        return client.get(BASE + "/auth/me", headers=headers).json()["terms_due"]
+
+    # A new account accepted at sign-up. An account from before that box never did.
+    assert due() is False
+    for name in ("termsuser", "termsother"):
+        client.db.users.update_one({"username": name}, {"$unset": {"terms_accepted_at": ""}})
+    assert due() is True
+    assert client.post(BASE + "/auth/terms", json={"terms": True}).status_code == 401
+    for body in ({}, {"terms": False}):
+        assert client.post(BASE + "/auth/terms", json=body, headers=session).status_code == 422
+    assert due() is True
+    assert client.post(BASE + "/auth/terms", json={"terms": True}, headers=session).status_code == 200
+    assert due() is False and due(other) is True
+
+    # Moving the date asks everyone again.
+    monkeypatch.setattr(deps, "TERMS_UPDATED", datetime.now(timezone.utc) + timedelta(seconds=1))
+    assert due() is True
