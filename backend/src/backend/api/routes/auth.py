@@ -200,6 +200,19 @@ async def me(user: dict = Depends(get_current_user)):
     return user
 
 
+class TermsAcceptance(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    terms: Literal[True]
+
+
+@router.post("/terms")
+async def accept_terms(_: TermsAcceptance, user: dict = Depends(get_current_user)):
+    await mongo_client.users.update_one(
+        {"username": user["username"]}, {"$set": {"terms_accepted_at": now()}}
+    )
+    return {"terms_due": False}
+
+
 class AdminRoleChange(Credentials):
     model_config = ConfigDict(extra="forbid")
     user_id: str = Field(pattern=r"^[a-f0-9]{24}$")

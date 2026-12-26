@@ -1189,6 +1189,27 @@ button:disabled {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+.terms-gate::backdrop {
+  background: rgb(0 0 0 / 0.45);
+  backdrop-filter: blur(12px);
+}
+.terms-gate .terms-agree {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.terms-gate .terms-agree input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: rgb(var(--c-terra));
+}
+.terms-gate a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .work-card h2 {
   font-weight: 750;
   letter-spacing: -0.035em;
